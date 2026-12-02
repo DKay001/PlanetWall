@@ -2,7 +2,7 @@
 setlocal
 rem ============================================================
 rem  编译《星布谷地》动态壁纸工具（方案A）
-rem  双击本文件即可生成 PetitPlanetWallpaper.exe
+rem  双击本文件即可生成 PlanetWall.exe
 rem  无需安装任何开发环境：使用 Windows 自带的 .NET Framework 编译器
 rem ============================================================
 
@@ -17,10 +17,10 @@ if not exist "%CSC%" (
 )
 
 echo 正在编译...
-"%CSC%" /nologo /target:winexe /optimize+ /out:PetitPlanetWallpaper.exe ^
+"%CSC%" /nologo /target:winexe /optimize+ /out:PlanetWall.exe ^
     /win32manifest:app.manifest ^
     /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
-    PetitPlanetWallpaper.cs
+    PlanetWall.cs
 
 if errorlevel 1 (
     echo.
@@ -30,6 +30,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo [编译成功] 已生成 PetitPlanetWallpaper.exe
-echo 运行方式：右键 PetitPlanetWallpaper.exe → 以管理员身份运行
+echo [编译成功] 已生成 PlanetWall.exe
+echo 运行方式：右键 PlanetWall.exe → 以管理员身份运行
 pause

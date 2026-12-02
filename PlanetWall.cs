@@ -14,7 +14,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-namespace PetitPlanetWallpaper
+namespace PlanetWall
 {
     // ============ 1. Win32 原生函数与常量 ============
     static class Native
@@ -1279,7 +1279,7 @@ namespace PetitPlanetWallpaper
             };
 
             bool createdNew;
-            using (System.Threading.Mutex m = new System.Threading.Mutex(true, "PetitPlanetWallpaper_SingleInstance", out createdNew))
+            using (System.Threading.Mutex m = new System.Threading.Mutex(true, "PlanetWall_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {

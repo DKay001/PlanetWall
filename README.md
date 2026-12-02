@@ -20,12 +20,12 @@
 
 ### 编译（无需安装开发环境）
 
-Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `PetitPlanetWallpaper.exe`。
+Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `PlanetWall.exe`。
 
 ### 运行
 
 1. 游戏内设成 **窗口化 / 无边框窗口**（不要"独占全屏"）。
-2. 右键 `PetitPlanetWallpaper.exe` → **以管理员身份运行**。
+2. 右键 `PlanetWall.exe` → **以管理员身份运行**。
 3. 托盘图标 → "连接已有窗口并嵌入"（或"启动游戏并嵌入"、"连接其它运行中的游戏…"）。
 4. 按 `Ctrl+Alt+G` 在壁纸/操作模式间切换。
 
@@ -43,7 +43,7 @@ Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `Petit
 ## 文件结构
 
 ```
-PetitPlanetWallpaper.cs   主程序源码（单文件 C#，.NET Framework 4.x）
+PlanetWall.cs   主程序源码（单文件 C#，.NET Framework 4.x）
 build.bat                 编译脚本
 app.manifest              管理员权限 + DPI 感知清单
 config.example.ini        配置示例
