@@ -31,7 +31,7 @@ Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `Plane
 
 ### 配置
 
-复制 `config.example.ini` 为 `config.ini`，按需修改（游戏路径、进程名、热键、操作模式、目标屏等）。详见 [使用说明.md](使用说明.md)。
+复制 `config.example.ini` 为 `config.ini`，按需修改（游戏路径、进程名、热键、操作模式、目标屏等）。
 
 ## 原理
 
@@ -47,8 +47,6 @@ PlanetWall.cs   主程序源码（单文件 C#，.NET Framework 4.x）
 build.bat                 编译脚本
 app.manifest              管理员权限 + DPI 感知清单
 config.example.ini        配置示例
-使用说明.md                详细使用说明
-星布谷地动态壁纸方案评估报告.md   方案评估
 ```
 
 ## 许可证
