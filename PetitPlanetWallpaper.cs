@@ -1,4 +1,4 @@
-// PetitPlanetWallpaper.cs  — 《星布谷地》方案A：桌面嵌入 + 热键切换 + 音频控制
+// 布谷壁纸（PlanetWall）主程序：桌面嵌入 + 热键切换 + 音频控制
 // 编译目标：.NET Framework 4.x（用 Windows 自带的 csc.exe，见 build.bat）
 // 需要以管理员身份运行（跨进程 SetParent / 控制音量需要管理员权限）。
 //
@@ -919,7 +919,7 @@ namespace PetitPlanetWallpaper
 
             _icon = new NotifyIcon();
             _icon.Icon = CreateTrayIcon();
-            _icon.Text = "星布谷地动态壁纸";
+            _icon.Text = "布谷壁纸";
             _icon.ContextMenuStrip = _menu;
             _icon.DoubleClick += (s, e) => ToggleMode();
             _icon.Visible = true;
@@ -1024,7 +1024,7 @@ namespace PetitPlanetWallpaper
             _operateMenu.DropDownItems.Clear();
             string current = Config.Get("operateMode");
 
-            var a = new ToolStripMenuItem("点按壁纸（适合星布谷地）");
+            var a = new ToolStripMenuItem("点按壁纸（直接点壁纸操作）");
             a.Checked = current.Equals("hideicons", StringComparison.OrdinalIgnoreCase);
             a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); RefreshOperateMenu(); UpdateStatus(); };
             _operateMenu.DropDownItems.Add(a);
@@ -1095,14 +1095,14 @@ namespace PetitPlanetWallpaper
             string mode = Config.Get("operateMode").ToLower();
             if (mode == "hideicons")
             {
-                if (!Game.Embedded) { _icon.Text = "星布谷地动态壁纸 · 未嵌入"; _modeItem.Text = "隐藏图标以操作游戏"; }
-                else if (_iconsHidden) { _icon.Text = "星布谷地动态壁纸 · 操作模式（点壁纸）"; _modeItem.Text = "恢复桌面图标"; }
-                else { _icon.Text = "星布谷地动态壁纸 · 壁纸模式"; _modeItem.Text = "隐藏图标以操作游戏"; }
+                if (!Game.Embedded) { _icon.Text = "布谷壁纸 · 未嵌入"; _modeItem.Text = "隐藏图标以操作游戏"; }
+                else if (_iconsHidden) { _icon.Text = "布谷壁纸 · 操作模式（点壁纸）"; _modeItem.Text = "恢复桌面图标"; }
+                else { _icon.Text = "布谷壁纸 · 壁纸模式"; _modeItem.Text = "隐藏图标以操作游戏"; }
             }
             else
             {
-                if (Game.Embedded) { _icon.Text = "星布谷地动态壁纸 · 壁纸模式"; _modeItem.Text = "切换到操作模式（还原窗口）"; }
-                else { _icon.Text = "星布谷地动态壁纸 · 普通窗口"; _modeItem.Text = "切换到壁纸模式"; }
+                if (Game.Embedded) { _icon.Text = "布谷壁纸 · 壁纸模式"; _modeItem.Text = "切换到操作模式（还原窗口）"; }
+                else { _icon.Text = "布谷壁纸 · 普通窗口"; _modeItem.Text = "切换到壁纸模式"; }
             }
         }
 
@@ -1271,7 +1271,7 @@ namespace PetitPlanetWallpaper
             Application.ThreadException += (s, e) =>
             {
                 Log.Write("未处理异常: " + e.Exception);
-                MessageBox.Show("程序出错：" + e.Exception.Message + "\n\n完整信息已写入 log.txt。", "星布谷地动态壁纸", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("程序出错：" + e.Exception.Message + "\n\n完整信息已写入 log.txt。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
             {
