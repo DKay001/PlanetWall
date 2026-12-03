@@ -635,6 +635,7 @@ namespace PlanetWall
             Default("autoWindowed", "true");
             Default("statusTip", "true");
             Default("showDesktopOnOperate", "false");
+            Default("autoStart", "false");
             Default("mute", "false");
             Default("volume", "60");
 
@@ -1290,6 +1291,29 @@ namespace PlanetWall
         }
     }
 
+    // ============ 15. 开机自启（写入当前用户 Run 项） ============
+    static class AutoStart
+    {
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string ValueName = "PlanetWall";
+
+        public static void Apply(bool enable)
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (key == null) return;
+                    if (enable)
+                        key.SetValue(ValueName, "\"" + Application.ExecutablePath + "\"", Microsoft.Win32.RegistryValueKind.String);
+                    else
+                        key.DeleteValue(ValueName, false);
+                }
+            }
+            catch (Exception e) { Log.Write("开机自启设置失败: " + e.Message); }
+        }
+    }
+
     // ============ 8. 入口 ============
     static class Program
     {
@@ -1315,6 +1339,7 @@ namespace PlanetWall
                     return;
                 }
                 Config.Load();
+                try { AutoStart.Apply(Config.GetBool("autoStart")); } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
 
@@ -1612,13 +1637,13 @@ namespace PlanetWall
         RadioButton _rHide, _rFront;
         ComboBox _display;
         List<string> _displayVals = new List<string>();
-        CheckBox _mute, _autoWin, _statusTip, _showDesk;
+        CheckBox _mute, _autoWin, _statusTip, _showDesk, _autoStart;
         TrackBar _volume;
         Label _volLabel;
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
-            ClientSize = new Size(620, 820);
+            ClientSize = new Size(620, 970);
             BackColor = Ui.Bg;
 
             var scroll = new Panel();
@@ -1647,10 +1672,10 @@ namespace PlanetWall
 
             int cw = 566, cx = 24, y = 10;
 
-            // 游戏
+            // ---- 游戏 ----
             var c1 = new CardPanel();
             c1.Location = new Point(cx, y);
-            c1.Size = new Size(cw, 200);
+            c1.Size = new Size(cw, 180);
             scroll.Controls.Add(c1);
             c1.Controls.Add(Ui.Lbl("游戏", 22, 14, Ui.F11, Ui.Text));
             c1.Controls.Add(Ui.Lbl("游戏路径", 22, 52, Ui.F9, Ui.TextSoft));
@@ -1670,69 +1695,80 @@ namespace PlanetWall
             _process = Ui.Tb(22, 140, 500);
             c1.Controls.Add(_process);
 
-            y += 200 + 14;
+            y += 180 + 12;
 
-            // 操作
+            // ---- 热键 ----
             var c2 = new CardPanel();
             c2.Location = new Point(cx, y);
-            c2.Size = new Size(cw, 250);
+            c2.Size = new Size(cw, 120);
             scroll.Controls.Add(c2);
-            c2.Controls.Add(Ui.Lbl("操作", 22, 14, Ui.F11, Ui.Text));
-            c2.Controls.Add(Ui.Lbl("切换热键", 22, 52, Ui.F9, Ui.TextSoft));
-            _htToggle = Ui.Tb(140, 52, 220);
+            c2.Controls.Add(Ui.Lbl("热键", 22, 14, Ui.F11, Ui.Text));
+            c2.Controls.Add(Ui.Lbl("切换壁纸 / 操作", 22, 50, Ui.F9, Ui.TextSoft));
+            _htToggle = Ui.Tb(160, 50, 220);
             c2.Controls.Add(_htToggle);
-            c2.Controls.Add(Ui.Lbl("退出热键", 22, 92, Ui.F9, Ui.TextSoft));
-            _htExit = Ui.Tb(140, 92, 220);
+            c2.Controls.Add(Ui.Lbl("退出程序", 22, 82, Ui.F9, Ui.TextSoft));
+            _htExit = Ui.Tb(160, 82, 220);
             c2.Controls.Add(_htExit);
-            c2.Controls.Add(Ui.Lbl("操作模式", 22, 132, Ui.F9, Ui.TextSoft));
-            _rHide = Ui.Rad("点按壁纸（直接点）", 140, 132);
-            _rFront = Ui.Rad("切换窗口（真实键鼠）", 140, 158);
-            c2.Controls.Add(_rHide);
-            c2.Controls.Add(_rFront);
-            c2.Controls.Add(Ui.Lbl("目标显示器", 22, 198, Ui.F9, Ui.TextSoft));
-            _display = new ComboBox();
-            _display.DropDownStyle = ComboBoxStyle.DropDownList;
-            _display.Location = new Point(140, 196);
-            _display.Width = 300;
-            _display.Font = Ui.F10;
-            c2.Controls.Add(_display);
 
-            y += 250 + 14;
+            y += 120 + 12;
 
-            // 音频
+            // ---- 操作 ----
             var c3 = new CardPanel();
             c3.Location = new Point(cx, y);
-            c3.Size = new Size(cw, 120);
+            c3.Size = new Size(cw, 150);
             scroll.Controls.Add(c3);
-            c3.Controls.Add(Ui.Lbl("音频", 22, 14, Ui.F11, Ui.Text));
-            _mute = Ui.Chk("启动时静音", 22, 52);
-            c3.Controls.Add(_mute);
-            c3.Controls.Add(Ui.Lbl("音量", 22, 86, Ui.F9, Ui.TextSoft));
+            c3.Controls.Add(Ui.Lbl("操作", 22, 14, Ui.F11, Ui.Text));
+            c3.Controls.Add(Ui.Lbl("操作模式", 22, 50, Ui.F9, Ui.TextSoft));
+            _rHide = Ui.Rad("点按壁纸（直接点）", 160, 48);
+            _rFront = Ui.Rad("切换窗口（真实键鼠）", 160, 74);
+            c3.Controls.Add(_rHide);
+            c3.Controls.Add(_rFront);
+            c3.Controls.Add(Ui.Lbl("目标显示器", 22, 112, Ui.F9, Ui.TextSoft));
+            _display = new ComboBox();
+            _display.DropDownStyle = ComboBoxStyle.DropDownList;
+            _display.Location = new Point(160, 110);
+            _display.Width = 300;
+            _display.Font = Ui.F10;
+            c3.Controls.Add(_display);
+
+            y += 150 + 12;
+
+            // ---- 音频 ----
+            var c4 = new CardPanel();
+            c4.Location = new Point(cx, y);
+            c4.Size = new Size(cw, 110);
+            scroll.Controls.Add(c4);
+            c4.Controls.Add(Ui.Lbl("音频", 22, 14, Ui.F11, Ui.Text));
+            _mute = Ui.Chk("启动时静音", 22, 48);
+            c4.Controls.Add(_mute);
+            c4.Controls.Add(Ui.Lbl("音量", 22, 80, Ui.F9, Ui.TextSoft));
             _volume = new TrackBar();
             _volume.Minimum = 0;
             _volume.Maximum = 100;
             _volume.TickStyle = TickStyle.None;
-            _volume.Location = new Point(72, 80);
-            _volume.Width = 380;
+            _volume.Location = new Point(72, 74);
+            _volume.Width = 360;
             _volume.Scroll += (s, e) => { if (_volLabel != null) _volLabel.Text = _volume.Value + "%"; };
-            c3.Controls.Add(_volume);
-            _volLabel = Ui.Lbl("60%", 470, 86, Ui.F10, Ui.Text);
-            c3.Controls.Add(_volLabel);
+            c4.Controls.Add(_volume);
+            _volLabel = Ui.Lbl("60%", 450, 80, Ui.F10, Ui.Text);
+            c4.Controls.Add(_volLabel);
 
-            y += 120 + 14;
+            y += 110 + 12;
 
-            // 行为
-            var c4 = new CardPanel();
-            c4.Location = new Point(cx, y);
-            c4.Size = new Size(cw, 170);
-            scroll.Controls.Add(c4);
-            c4.Controls.Add(Ui.Lbl("行为", 22, 14, Ui.F11, Ui.Text));
-            _autoWin = Ui.Chk("连接时自动把游戏切成窗口模式", 22, 52);
-            _statusTip = Ui.Chk("屏幕底部显示状态提示", 22, 86);
-            _showDesk = Ui.Chk("点按壁纸模式进入时显示桌面（最小化其它窗口）", 22, 120);
-            c4.Controls.Add(_autoWin);
-            c4.Controls.Add(_statusTip);
-            c4.Controls.Add(_showDesk);
+            // ---- 行为 ----
+            var c5 = new CardPanel();
+            c5.Location = new Point(cx, y);
+            c5.Size = new Size(cw, 180);
+            scroll.Controls.Add(c5);
+            c5.Controls.Add(Ui.Lbl("行为", 22, 14, Ui.F11, Ui.Text));
+            _autoWin = Ui.Chk("连接时自动把游戏切成窗口模式", 22, 48);
+            _statusTip = Ui.Chk("屏幕底部显示状态提示", 22, 80);
+            _showDesk = Ui.Chk("点按壁纸模式进入时显示桌面（最小化其它窗口）", 22, 112);
+            _autoStart = Ui.Chk("开机自动启动", 22, 144);
+            c5.Controls.Add(_autoWin);
+            c5.Controls.Add(_statusTip);
+            c5.Controls.Add(_showDesk);
+            c5.Controls.Add(_autoStart);
 
             LoadAll();
         }
@@ -1750,6 +1786,7 @@ namespace PlanetWall
             _autoWin.Checked = Config.GetBool("autoWindowed");
             _statusTip.Checked = Config.GetBool("statusTip");
             _showDesk.Checked = Config.GetBool("showDesktopOnOperate");
+            _autoStart.Checked = Config.GetBool("autoStart");
             _volume.Value = Math.Max(0, Math.Min(100, Config.GetInt("volume")));
             _volLabel.Text = _volume.Value + "%";
 
@@ -1783,7 +1820,9 @@ namespace PlanetWall
             Config.Set("autoWindowed", _autoWin.Checked ? "true" : "false");
             Config.Set("statusTip", _statusTip.Checked ? "true" : "false");
             Config.Set("showDesktopOnOperate", _showDesk.Checked ? "true" : "false");
+            Config.Set("autoStart", _autoStart.Checked ? "true" : "false");
             Config.Set("volume", _volume.Value.ToString());
+            AutoStart.Apply(_autoStart.Checked);
         }
     }
 
