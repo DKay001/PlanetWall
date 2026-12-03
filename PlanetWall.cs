@@ -916,6 +916,9 @@ namespace PlanetWall
         ToolStripMenuItem _displayMenu;
         ToolStripMenuItem _operateMenu;
         ToolStripMenuItem _gameHeader;
+        ToolStripMenuItem _showDesktopItem;
+        ToolStripMenuItem _statusTipItem;
+        bool _refreshingMenu;
         HotkeyForm _form;
         OverlayForm _overlay;
         StatusToastForm _toast;
@@ -991,10 +994,10 @@ namespace PlanetWall
             RefreshOperateMenu();
             _menu.Items.Add(_operateMenu);
 
-            var showDesktopItem = new ToolStripMenuItem("遮罩模式进入时最小化其它窗口") { CheckOnClick = true };
-            showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
-            showDesktopItem.CheckedChanged += (s, e) => { Config.Set("showDesktopOnOperate", showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
-            _menu.Items.Add(showDesktopItem);
+            _showDesktopItem = new ToolStripMenuItem("遮罩模式进入时最小化其它窗口") { CheckOnClick = true };
+            _showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
+            _showDesktopItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("showDesktopOnOperate", _showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
+            _menu.Items.Add(_showDesktopItem);
 
             _displayMenu = new ToolStripMenuItem("目标显示器");
             RefreshDisplayMenu();
@@ -1004,7 +1007,7 @@ namespace PlanetWall
             // 音频
             _muteItem = new ToolStripMenuItem("游戏静音") { CheckOnClick = true };
             _muteItem.Checked = Config.GetBool("mute");
-            _muteItem.CheckedChanged += (s, e) => { Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
+            _muteItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
             _menu.Items.Add(_muteItem);
 
             var vol = new ToolStripMenuItem("音量");
@@ -1016,10 +1019,10 @@ namespace PlanetWall
             _menu.Items.Add(new ToolStripSeparator());
 
             // 通用
-            var statusTipItem = new ToolStripMenuItem("屏幕底部显示状态提示") { CheckOnClick = true };
-            statusTipItem.Checked = Config.GetBool("statusTip");
-            statusTipItem.CheckedChanged += (s, e) => Config.Set("statusTip", statusTipItem.Checked ? "true" : "false");
-            _menu.Items.Add(statusTipItem);
+            _statusTipItem = new ToolStripMenuItem("屏幕底部显示状态提示") { CheckOnClick = true };
+            _statusTipItem.Checked = Config.GetBool("statusTip");
+            _statusTipItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("statusTip", _statusTipItem.Checked ? "true" : "false"); };
+            _menu.Items.Add(_statusTipItem);
 
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("切换为窗口模式", null, (s, e) => Game.SwitchToWindowed());
@@ -1027,7 +1030,21 @@ namespace PlanetWall
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("退出", null, (s, e) => ExitApp());
 
-            _menu.Opening += (s, e) => { GameSlots.SaveActive(); RefreshMenuState(); };
+            _menu.Opening += (s, e) => { GameSlots.SaveActive(); RefreshMenuState(); RefreshMenuChecks(); };
+        }
+
+        void RefreshMenuChecks()
+        {
+            _refreshingMenu = true;
+            try
+            {
+                RefreshOperateMenu();
+                RefreshDisplayMenu();
+                if (_muteItem != null) _muteItem.Checked = Config.GetBool("mute");
+                if (_showDesktopItem != null) _showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
+                if (_statusTipItem != null) _statusTipItem.Checked = Config.GetBool("statusTip");
+            }
+            finally { _refreshingMenu = false; }
         }
 
         void OpenSettings()
