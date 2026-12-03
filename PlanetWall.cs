@@ -1392,7 +1392,8 @@ namespace PlanetWall
                     try
                     {
                         string exe = p.MainModule.FileName;
-                        if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) { path = exe; process = p.ProcessName; return true; }
+                        if (!string.IsNullOrEmpty(exe) && File.Exists(exe) && Path.GetFileName(exe).Equals("PetitPlanet.exe", StringComparison.OrdinalIgnoreCase))
+                        { path = exe; process = p.ProcessName; return true; }
                     }
                     catch { }
                 }
@@ -1445,7 +1446,8 @@ namespace PlanetWall
             {
                 if (string.IsNullOrEmpty(c)) continue;
                 if (!seen.Add(c)) continue;
-                if (File.Exists(c)) { path = c; return true; }
+                if (File.Exists(c) && Path.GetFileName(c).Equals("PetitPlanet.exe", StringComparison.OrdinalIgnoreCase))
+                { path = c; return true; }
             }
             return false;
         }
@@ -1551,7 +1553,7 @@ namespace PlanetWall
             };
             Controls.Add(br);
 
-            Controls.Add(Ui.Lbl("进程名（可从运行中的进程选择，也可手动填写）", 24, 86, Ui.F9, Ui.TextSoft));
+            Controls.Add(Ui.Lbl("进程名（从当前运行中的进程选择，也可手动填写）", 24, 86, Ui.F9, Ui.TextSoft));
             _proc = new ComboBox();
             _proc.DropDownStyle = ComboBoxStyle.DropDown;
             _proc.Font = Ui.F10;
@@ -1571,12 +1573,13 @@ namespace PlanetWall
             foreach (var n in sorted) _proc.Items.Add(n);
             _proc.Text = initProc;
             Controls.Add(_proc);
+            Controls.Add(Ui.Lbl("若列表中没有游戏进程，请先启动游戏，再回来选择", 24, 138, Ui.F9, Ui.TextSoft));
 
-            var ok = Ui.Btn("确定", 300, 160, 90, 34, Ui.Accent, Color.White);
+            var ok = Ui.Btn("确定", 300, 172, 90, 34, Ui.Accent, Color.White);
             ok.DialogResult = DialogResult.OK;
             ok.Click += (s, e) => { GamePath = _path.Text.Trim(); ProcessName = _proc.Text.Trim(); };
             Controls.Add(ok);
-            var cancel = Ui.Btn("取消", 400, 160, 90, 34, Ui.Soft, Ui.Text);
+            var cancel = Ui.Btn("取消", 400, 172, 90, 34, Ui.Soft, Ui.Text);
             cancel.DialogResult = DialogResult.Cancel;
             Controls.Add(cancel);
             AcceptButton = ok;
@@ -1956,7 +1959,7 @@ namespace PlanetWall
     class SettingsForm : CozyForm
     {
         RadioButton _rPetit, _rCustom;
-        Label _info1, _info2;
+        TextBox _info1, _info2;
         TextBox _htToggle, _htExit;
         RadioButton _rMask, _rPopup;
         CheckBox _showDesk;
@@ -1973,7 +1976,7 @@ namespace PlanetWall
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
-            ClientSize = new Size(620, 1020);
+            ClientSize = new Size(620, 1040);
             BackColor = Ui.Bg;
 
             var scroll = new Panel();
@@ -2003,34 +2006,32 @@ namespace PlanetWall
             // ---- 游戏选择 ----
             var c1 = new CardPanel();
             c1.Location = new Point(cx, y);
-            c1.Size = new Size(cw, 180);
+            c1.Size = new Size(cw, 200);
             scroll.Controls.Add(c1);
             c1.Controls.Add(Ui.Lbl("游戏选择", 22, 14, Ui.F11, Ui.Text));
             _rPetit = Ui.Rad("星布谷地", 22, 44);
-            _rCustom = Ui.Rad("其他游戏", 22, 100);
+            _rCustom = Ui.Rad("其他游戏", 22, 124);
             _rPetit.CheckedChanged += (s, e) => { if (!_init && _rPetit.Checked) SwitchGame(1); };
             _rCustom.CheckedChanged += (s, e) => { if (!_init && _rCustom.Checked) SwitchGame(2); };
             c1.Controls.Add(_rPetit);
             c1.Controls.Add(_rCustom);
-            var detect = Ui.Btn("自动检测", 90, 42, 76, 26, Ui.Sky, Color.White);
+            var detect = Ui.Btn("自动检测", 110, 42, 76, 26, Ui.Sky, Color.White);
             detect.Click += (s, e) => ForceDetect();
             c1.Controls.Add(detect);
-            var man1 = Ui.Btn("手动选择", 174, 42, 84, 26, Ui.Soft, Ui.Text);
+            var man1 = Ui.Btn("手动选择", 192, 42, 84, 26, Ui.Soft, Ui.Text);
             man1.Click += (s, e) => ManualPickPath(1);
             c1.Controls.Add(man1);
-            _info1 = Ui.Lbl("", 44, 72, Ui.F9, Ui.TextSoft);
-            _info1.AutoSize = false;
-            _info1.Width = 500;
+            _info1 = MakeInfo();
+            _info1.Location = new Point(44, 70);
             c1.Controls.Add(_info1);
-            var man2 = Ui.Btn("手动选择", 90, 98, 84, 26, Ui.Soft, Ui.Text);
+            var man2 = Ui.Btn("手动选择", 110, 122, 84, 26, Ui.Soft, Ui.Text);
             man2.Click += (s, e) => ManualPickPath(2);
             c1.Controls.Add(man2);
-            _info2 = Ui.Lbl("", 44, 128, Ui.F9, Ui.TextSoft);
-            _info2.AutoSize = false;
-            _info2.Width = 500;
+            _info2 = MakeInfo();
+            _info2.Location = new Point(44, 150);
             c1.Controls.Add(_info2);
 
-            y += 160 + 12;
+            y += 200 + 12;
 
             // ---- 快捷键 ----
             var c2 = new CardPanel();
@@ -2056,7 +2057,7 @@ namespace PlanetWall
             // ---- 显示 ----
             var c3 = new CardPanel();
             c3.Location = new Point(cx, y);
-            c3.Size = new Size(cw, 250);
+            c3.Size = new Size(cw, 230);
             scroll.Controls.Add(c3);
             c3.Controls.Add(Ui.Lbl("显示", 22, 14, Ui.F11, Ui.Text));
             c3.Controls.Add(Ui.Lbl("操作模式（可自行测试）", 22, 48, Ui.F9, Ui.TextSoft));
@@ -2064,7 +2065,7 @@ namespace PlanetWall
             _rPopup = Ui.Rad("弹出模式", 22, 146);
             c3.Controls.Add(_rMask);
             c3.Controls.Add(_rPopup);
-            c3.Controls.Add(Ui.Lbl("产生一个透明层，可直接点击，适用于星布谷地", 44, 94, Ui.F9, Ui.TextSoft));
+            c3.Controls.Add(Ui.Lbl("产生一个透明层，可直接点击，适用于「星布谷地」", 44, 94, Ui.F9, Ui.TextSoft));
             _showDesk = Ui.Chk("进入时最小化其它窗口（显示桌面）", 44, 116);
             c3.Controls.Add(_showDesk);
             _popupDesc = Ui.Lbl("直接弹出游戏窗口，适用于「原神」等操作复杂的游戏", 44, 168, Ui.F9, Ui.TextSoft);
@@ -2083,7 +2084,7 @@ namespace PlanetWall
             _rMask.CheckedChanged += (s, e) => { if (_rMask.Checked) LayoutMode(); };
             _rPopup.CheckedChanged += (s, e) => { if (_rPopup.Checked) LayoutMode(); };
 
-            y += 250 + 12;
+            y += 230 + 12;
 
             // ---- 音频 ----
             var c4 = new CardPanel();
@@ -2211,7 +2212,24 @@ namespace PlanetWall
             string path = Config.Get("g" + slot + ".gamePath");
             string proc = Config.Get("g" + slot + ".processName");
             if (string.IsNullOrEmpty(path)) return "未设置（点「自动检测」或「手动选择」）";
-            return "进程：" + proc + "　路径：" + path;
+            return "进程：" + proc + "\r\n路径：" + path;
+        }
+
+        TextBox MakeInfo()
+        {
+            var t = new TextBox();
+            t.Multiline = true;
+            t.ReadOnly = true;
+            t.WordWrap = true;
+            t.ScrollBars = ScrollBars.None;
+            t.BorderStyle = BorderStyle.None;
+            t.BackColor = Ui.Card;
+            t.ForeColor = Ui.TextSoft;
+            t.Font = Ui.F9;
+            t.Width = 500;
+            t.Height = 46;
+            t.TabStop = false;
+            return t;
         }
 
         bool TryDetectPetitPlanet()
