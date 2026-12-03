@@ -1383,6 +1383,8 @@ namespace PlanetWall
         {
             path = "";
             process = "PetitPlanet";
+
+            // 1) 运行中的进程
             try
             {
                 foreach (var p in Process.GetProcessesByName("PetitPlanet"))
@@ -1396,16 +1398,55 @@ namespace PlanetWall
                 }
             }
             catch { }
+
+            // 2) 候选路径：先按当前已存路径推演，再按各盘符常见位置
+            var cands = new List<string>();
             string saved = Config.Get("g1.gamePath");
-            if (!string.IsNullOrEmpty(saved) && File.Exists(saved)) { path = saved; return true; }
-            string[] cands = {
-                @"F:\Program Files\miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe",
-                @"C:\Program Files\miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe",
-                @"D:\Program Files\miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe",
-                @"E:\Program Files\miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe"
+            if (!string.IsNullOrEmpty(saved))
+            {
+                cands.Add(saved);
+                try
+                {
+                    string gameDir = Path.GetDirectoryName(saved);
+                    if (!string.IsNullOrEmpty(gameDir))
+                    {
+                        cands.Add(Path.Combine(gameDir, "PetitPlanet.exe"));
+                        string gamesDir = Path.GetDirectoryName(gameDir);
+                        if (!string.IsNullOrEmpty(gamesDir))
+                        {
+                            cands.Add(Path.Combine(gamesDir, "PetitPlanet Game", "PetitPlanet.exe"));
+                            cands.Add(Path.Combine(gamesDir, "星布谷地", "PetitPlanet.exe"));
+                            string launcher = Path.GetDirectoryName(gamesDir);
+                            if (!string.IsNullOrEmpty(launcher))
+                            {
+                                cands.Add(Path.Combine(launcher, "games", "PetitPlanet Game", "PetitPlanet.exe"));
+                                cands.Add(Path.Combine(launcher, "games", "星布谷地", "PetitPlanet.exe"));
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            string[] drives = { "C", "D", "E", "F", "G" };
+            string[] pf = { "Program Files", "Program Files (x86)" };
+            string[] sub = {
+                @"miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe",
+                @"miHoYo Launcher\games\星布谷地\PetitPlanet.exe",
+                @"miHoYo Launcher\games\PetitPlanet\PetitPlanet.exe"
             };
+            foreach (var d in drives)
+                foreach (var f in pf)
+                    foreach (var s in sub)
+                        cands.Add(d + ":\\" + f + "\\" + s);
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in cands)
+            {
+                if (string.IsNullOrEmpty(c)) continue;
+                if (!seen.Add(c)) continue;
                 if (File.Exists(c)) { path = c; return true; }
+            }
             return false;
         }
     }
@@ -1915,7 +1956,7 @@ namespace PlanetWall
     class SettingsForm : CozyForm
     {
         RadioButton _rPetit, _rCustom;
-        Label _gameInfo;
+        Label _info1, _info2;
         TextBox _htToggle, _htExit;
         RadioButton _rMask, _rPopup;
         CheckBox _showDesk;
@@ -1932,7 +1973,7 @@ namespace PlanetWall
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
-            ClientSize = new Size(620, 990);
+            ClientSize = new Size(620, 1020);
             BackColor = Ui.Bg;
 
             var scroll = new Panel();
@@ -1962,25 +2003,32 @@ namespace PlanetWall
             // ---- 游戏选择 ----
             var c1 = new CardPanel();
             c1.Location = new Point(cx, y);
-            c1.Size = new Size(cw, 160);
+            c1.Size = new Size(cw, 180);
             scroll.Controls.Add(c1);
             c1.Controls.Add(Ui.Lbl("游戏选择", 22, 14, Ui.F11, Ui.Text));
-            _rPetit = Ui.Rad("星布谷地（自动检测）", 22, 44);
-            _rCustom = Ui.Rad("其他游戏（自定义）", 22, 76);
+            _rPetit = Ui.Rad("星布谷地", 22, 44);
+            _rCustom = Ui.Rad("其他游戏", 22, 100);
             _rPetit.CheckedChanged += (s, e) => { if (!_init && _rPetit.Checked) SwitchGame(1); };
             _rCustom.CheckedChanged += (s, e) => { if (!_init && _rCustom.Checked) SwitchGame(2); };
             c1.Controls.Add(_rPetit);
             c1.Controls.Add(_rCustom);
-            var man1 = Ui.Btn("手动选择路径…", 230, 42, 120, 26, Ui.Soft, Ui.Text);
+            var detect = Ui.Btn("自动检测", 90, 42, 76, 26, Ui.Sky, Color.White);
+            detect.Click += (s, e) => ForceDetect();
+            c1.Controls.Add(detect);
+            var man1 = Ui.Btn("手动选择", 174, 42, 84, 26, Ui.Soft, Ui.Text);
             man1.Click += (s, e) => ManualPickPath(1);
             c1.Controls.Add(man1);
-            var man2 = Ui.Btn("手动选择路径…", 230, 74, 120, 26, Ui.Soft, Ui.Text);
+            _info1 = Ui.Lbl("", 44, 72, Ui.F9, Ui.TextSoft);
+            _info1.AutoSize = false;
+            _info1.Width = 500;
+            c1.Controls.Add(_info1);
+            var man2 = Ui.Btn("手动选择", 90, 98, 84, 26, Ui.Soft, Ui.Text);
             man2.Click += (s, e) => ManualPickPath(2);
             c1.Controls.Add(man2);
-            _gameInfo = Ui.Lbl("", 22, 108, Ui.F9, Ui.TextSoft);
-            _gameInfo.AutoSize = false;
-            _gameInfo.Width = 520;
-            c1.Controls.Add(_gameInfo);
+            _info2 = Ui.Lbl("", 44, 128, Ui.F9, Ui.TextSoft);
+            _info2.AutoSize = false;
+            _info2.Width = 500;
+            c1.Controls.Add(_info2);
 
             y += 160 + 12;
 
@@ -2114,17 +2162,8 @@ namespace PlanetWall
 
             if (slot == 1)
             {
-                // 一键星布谷地：自动检测路径 / 进程
-                string p, proc;
                 if (string.IsNullOrEmpty(Config.Get("g1.gamePath")) || !File.Exists(Config.Get("g1.gamePath")))
-                {
-                    if (GameDetect.FindPetitPlanet(out p, out proc))
-                    {
-                        Config.Set("g1.gamePath", p);
-                        Config.Set("g1.processName", proc);
-                    }
-                }
-                // 检测失败 → 弹窗手动选择
+                    TryDetectPetitPlanet();
                 if (string.IsNullOrEmpty(Config.Get("g1.gamePath")))
                 {
                     using (var f = new CustomGameForm("", "PetitPlanet"))
@@ -2163,9 +2202,43 @@ namespace PlanetWall
             bool isPetit = GameSlots.Active == "1";
             _rPetit.Checked = isPetit;
             _rCustom.Checked = !isPetit;
-            string path = Config.Get("gamePath");
-            string proc = Config.Get("processName");
-            _gameInfo.Text = string.IsNullOrEmpty(path) ? "当前：未选择游戏" : ("当前：" + proc + "  →  " + path);
+            _info1.Text = SlotInfo("1");
+            _info2.Text = SlotInfo("2");
+        }
+
+        string SlotInfo(string slot)
+        {
+            string path = Config.Get("g" + slot + ".gamePath");
+            string proc = Config.Get("g" + slot + ".processName");
+            if (string.IsNullOrEmpty(path)) return "未设置（点「自动检测」或「手动选择」）";
+            return "进程：" + proc + "　路径：" + path;
+        }
+
+        bool TryDetectPetitPlanet()
+        {
+            string p, proc;
+            if (GameDetect.FindPetitPlanet(out p, out proc))
+            {
+                Config.Set("g1.gamePath", p);
+                Config.Set("g1.processName", proc);
+                if (GameSlots.Active == "1") { Config.Set("gamePath", p); Config.Set("processName", proc); }
+                return true;
+            }
+            return false;
+        }
+
+        void ForceDetect()
+        {
+            if (TryDetectPetitPlanet())
+            {
+                UpdateGameSelection();
+                MessageBox.Show("已检测到星布谷地：\n" + Config.Get("g1.gamePath"), "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show("未自动检测到星布谷地，请手动选择路径与进程。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ManualPickPath(1);
+            }
         }
 
         void ApplyPerGameToConfig()
