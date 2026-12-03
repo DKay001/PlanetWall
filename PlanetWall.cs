@@ -865,7 +865,7 @@ namespace PlanetWall
 
         public GamePickerForm(List<KeyValuePair<string, string>> games)
         {
-            Text = "连接其它运行中的游戏";
+            Text = "选择游戏窗口";
             ClientSize = new Size(460, 360);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -873,7 +873,7 @@ namespace PlanetWall
             MinimizeBox = false;
             ShowInTaskbar = false;
 
-            var label = new Label { Text = "选择要连接的游戏（进程名 — 窗口标题）：", Dock = DockStyle.Top, Height = 32, Padding = new Padding(8, 9, 0, 0) };
+            var label = new Label { Text = "选择游戏窗口（进程名 — 窗口标题）：", Dock = DockStyle.Top, Height = 32, Padding = new Padding(8, 9, 0, 0) };
 
             _list.Dock = DockStyle.Fill;
             _list.IntegralHeight = false;
@@ -915,6 +915,7 @@ namespace PlanetWall
         ToolStripMenuItem _muteItem;
         ToolStripMenuItem _displayMenu;
         ToolStripMenuItem _operateMenu;
+        ToolStripMenuItem _gameHeader;
         HotkeyForm _form;
         OverlayForm _overlay;
         StatusToastForm _toast;
@@ -950,7 +951,7 @@ namespace PlanetWall
 
             if (Config.GetBool("autoLaunchGame"))
             {
-                try { StartGame(); } catch { }
+                try { StartGame(true); } catch { }
             }
         }
 
@@ -960,26 +961,44 @@ namespace PlanetWall
         {
             _menu = new ContextMenuStrip();
 
+            _gameHeader = new ToolStripMenuItem("当前游戏：星布谷地");
+            _gameHeader.Enabled = false;
+            _menu.Items.Add(_gameHeader);
+            _menu.Items.Add(new ToolStripSeparator());
+
             _menu.Items.Add("打开设置…", null, (s, e) => OpenSettings());
             _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add("启动游戏并嵌入", null, (s, e) => StartGame());
-            _menu.Items.Add("连接已有窗口并嵌入", null, (s, e) => { Game.Embed(); if (!Game.Embedded) MessageBox.Show("嵌入失败：请确认游戏已设为「窗口化/无边框」，并查看同目录 log.txt 里的「WorkerW 诊断」信息。"); UpdateStatus(); });
-            _menu.Items.Add("连接其它运行中的游戏…", null, (s, e) => ConnectOtherGame());
+
+            _menu.Items.Add("启动游戏", null, (s, e) => StartGame(false));
+            _menu.Items.Add("启动游戏并设置为壁纸", null, (s, e) => StartGame(true));
+            _menu.Items.Add("选择游戏窗口（壁纸内容不对时选择）", null, (s, e) => ClaimWindow());
             _menu.Items.Add(new ToolStripSeparator());
 
-            _modeItem = new ToolStripMenuItem("切换到操作模式");
-            _modeItem.Click += (s, e) => ToggleMode();
+            _modeItem = new ToolStripMenuItem("进入壁纸模式");
+            _modeItem.Click += (s, e) => { if (!Game.Embedded) Game.Embed(); UpdateStatus(); };
             _menu.Items.Add(_modeItem);
+            _menu.Items.Add("还原游戏为普通窗口", null, (s, e) => RestoreGameToNormal());
+            _menu.Items.Add(new ToolStripSeparator());
 
-            _operateMenu = new ToolStripMenuItem("操作模式");
+            // 显示（按设置页顺序：显示模式 → 显示桌面 → 目标显示器）
+            _operateMenu = new ToolStripMenuItem("显示模式");
             RefreshOperateMenu();
             _menu.Items.Add(_operateMenu);
 
-            _menu.Items.Add("还原游戏为普通窗口", null, (s, e) => RestoreGameToNormal());
+            var showDesktopItem = new ToolStripMenuItem("遮罩模式进入时最小化其它窗口") { CheckOnClick = true };
+            showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
+            showDesktopItem.CheckedChanged += (s, e) => { Config.Set("showDesktopOnOperate", showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
+            _menu.Items.Add(showDesktopItem);
 
+            _displayMenu = new ToolStripMenuItem("目标显示器");
+            RefreshDisplayMenu();
+            _menu.Items.Add(_displayMenu);
+            _menu.Items.Add(new ToolStripSeparator());
+
+            // 音频
             _muteItem = new ToolStripMenuItem("游戏静音") { CheckOnClick = true };
             _muteItem.Checked = Config.GetBool("mute");
-            _muteItem.CheckedChanged += (s, e) => { Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); };
+            _muteItem.CheckedChanged += (s, e) => { Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
             _menu.Items.Add(_muteItem);
 
             var vol = new ToolStripMenuItem("音量");
@@ -988,26 +1007,21 @@ namespace PlanetWall
             vol.DropDownItems.Add("75%", null, (s, e) => SetVolume(0.75f));
             vol.DropDownItems.Add("100%", null, (s, e) => SetVolume(1.0f));
             _menu.Items.Add(vol);
+            _menu.Items.Add(new ToolStripSeparator());
 
-            _displayMenu = new ToolStripMenuItem("目标显示器");
-            RefreshDisplayMenu();
-            _menu.Items.Add(_displayMenu);
-
-            var statusTipItem = new ToolStripMenuItem("状态提示") { CheckOnClick = true };
+            // 通用
+            var statusTipItem = new ToolStripMenuItem("屏幕底部显示状态提示") { CheckOnClick = true };
             statusTipItem.Checked = Config.GetBool("statusTip");
             statusTipItem.CheckedChanged += (s, e) => Config.Set("statusTip", statusTipItem.Checked ? "true" : "false");
             _menu.Items.Add(statusTipItem);
-
-            var showDesktopItem = new ToolStripMenuItem("遮罩模式进入时显示桌面") { CheckOnClick = true };
-            showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
-            showDesktopItem.CheckedChanged += (s, e) => Config.Set("showDesktopOnOperate", showDesktopItem.Checked ? "true" : "false");
-            _menu.Items.Add(showDesktopItem);
 
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("切换为窗口模式", null, (s, e) => Game.SwitchToWindowed());
             _menu.Items.Add("切换为全屏", null, (s, e) => Game.SwitchToFullscreen());
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("退出", null, (s, e) => ExitApp());
+
+            _menu.Opening += (s, e) => { GameSlots.SaveActive(); RefreshMenuState(); };
         }
 
         void OpenSettings()
@@ -1028,20 +1042,15 @@ namespace PlanetWall
             string current = Config.Get("targetDisplay");
             if (string.IsNullOrEmpty(current)) current = "primary";
 
-            var primaryItem = new ToolStripMenuItem(string.Format("主显示器 · {0}x{1}",
-                Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height));
-            primaryItem.Checked = current.Equals("primary", StringComparison.OrdinalIgnoreCase);
-            primaryItem.Click += (s, e) => PickDisplay("primary");
-            _displayMenu.DropDownItems.Add(primaryItem);
-
-            foreach (Screen sc in Screen.AllScreens)
+            var screens = Screen.AllScreens;
+            for (int i = 0; i < screens.Length; i++)
             {
-                if (sc.Primary) continue;
-                string name = sc.DeviceName;
-                var item = new ToolStripMenuItem(string.Format("{0} · {1}x{2}",
-                    name, sc.Bounds.Width, sc.Bounds.Height));
-                item.Checked = current.Equals(name, StringComparison.OrdinalIgnoreCase);
-                item.Click += (s, e) => PickDisplay(name);
+                var sc = screens[i];
+                string name = sc.Primary ? "主显示器" : sc.DeviceName;
+                string value = sc.Primary ? "primary" : sc.DeviceName;
+                var item = new ToolStripMenuItem(string.Format("{0}. {1} · {2}x{3}", i + 1, name, sc.Bounds.Width, sc.Bounds.Height));
+                item.Checked = current.Equals(value, StringComparison.OrdinalIgnoreCase);
+                item.Click += (s, e) => PickDisplay(value);
                 _displayMenu.DropDownItems.Add(item);
             }
         }
@@ -1049,6 +1058,7 @@ namespace PlanetWall
         void PickDisplay(string target)
         {
             Config.Set("targetDisplay", target);
+            GameSlots.SaveActive();
             if (Game.Embedded) { Game.Restore(); Game.Embed(); }
             RefreshDisplayMenu();
             UpdateStatus();
@@ -1061,12 +1071,12 @@ namespace PlanetWall
 
             var a = new ToolStripMenuItem("遮罩模式（直接点壁纸）");
             a.Checked = current.Equals("hideicons", StringComparison.OrdinalIgnoreCase);
-            a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); RefreshOperateMenu(); UpdateStatus(); };
+            a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); GameSlots.SaveActive(); RefreshOperateMenu(); UpdateStatus(); };
             _operateMenu.DropDownItems.Add(a);
 
             var b = new ToolStripMenuItem("弹出模式（弹出游戏窗口）");
             b.Checked = current.Equals("front", StringComparison.OrdinalIgnoreCase);
-            b.Click += (s, e) => { Config.Set("operateMode", "front"); RefreshOperateMenu(); UpdateStatus(); };
+            b.Click += (s, e) => { Config.Set("operateMode", "front"); GameSlots.SaveActive(); RefreshOperateMenu(); UpdateStatus(); };
             _operateMenu.DropDownItems.Add(b);
         }
 
@@ -1113,6 +1123,9 @@ namespace PlanetWall
             UpdateStatus();
         }
 
+        // 选择游戏窗口（壁纸内容不对时）
+        void ClaimWindow() { ConnectOtherGame(); }
+
         void RestoreGameToNormal()
         {
             if (_overlay != null && !_overlay.IsDisposed) _overlay.Hide();
@@ -1130,14 +1143,27 @@ namespace PlanetWall
             string mode = Config.Get("operateMode").ToLower();
             if (mode == "hideicons")
             {
-                if (!Game.Embedded) { _icon.Text = "布谷壁纸 · 未嵌入"; _modeItem.Text = "进入遮罩模式"; }
-                else if (_iconsHidden) { _icon.Text = "布谷壁纸 · 遮罩模式（可直接点）"; _modeItem.Text = "退出遮罩模式"; }
-                else { _icon.Text = "布谷壁纸 · 壁纸模式"; _modeItem.Text = "进入遮罩模式"; }
+                if (!Game.Embedded) _icon.Text = "布谷壁纸 · 未嵌入";
+                else if (_iconsHidden) _icon.Text = "布谷壁纸 · 遮罩模式（可直接点）";
+                else _icon.Text = "布谷壁纸 · 壁纸模式";
             }
             else
             {
-                if (Game.Embedded) { _icon.Text = "布谷壁纸 · 壁纸模式"; _modeItem.Text = "进入弹出模式（还原窗口）"; }
-                else { _icon.Text = "布谷壁纸 · 普通窗口"; _modeItem.Text = "进入壁纸模式"; }
+                if (Game.Embedded) _icon.Text = "布谷壁纸 · 壁纸模式";
+                else _icon.Text = "布谷壁纸 · 普通窗口";
+            }
+            RefreshMenuState();
+        }
+
+        void RefreshMenuState()
+        {
+            if (_gameHeader == null) return;
+            if (GameSlots.Active == "1")
+                _gameHeader.Text = "当前游戏：星布谷地";
+            else
+            {
+                string proc = Config.Get("processName");
+                _gameHeader.Text = string.IsNullOrEmpty(proc) ? "当前游戏：其他游戏" : ("当前游戏：其他游戏（" + proc + "）");
             }
         }
 
@@ -1200,14 +1226,15 @@ namespace PlanetWall
             if (Audio.SetVolume(Game.GetPid(), f))
             {
                 Config.Set("volume", ((int)(f * 100)).ToString());
+                GameSlots.SaveActive();
                 if (_muteItem.Checked) _muteItem.Checked = false;
             }
         }
 
-        void StartGame()
+        void StartGame(bool asWallpaper)
         {
+            if (!EnsureGamePath()) return;
             string path = Config.Get("gamePath");
-            if (!File.Exists(path)) { MessageBox.Show("找不到游戏：" + path + "\n请编辑 config.ini 的 gamePath。"); return; }
             try
             {
                 Process.Start(path);
@@ -1215,8 +1242,38 @@ namespace PlanetWall
             }
             catch (Exception e) { MessageBox.Show("启动失败：" + e.Message); return; }
 
-            _pollTicks = 0;
-            _pollTimer.Start();
+            if (asWallpaper)
+            {
+                _pollTicks = 0;
+                _pollTimer.Start();
+            }
+        }
+
+        bool EnsureGamePath()
+        {
+            string path = Config.Get("gamePath");
+            if (!string.IsNullOrEmpty(path) && File.Exists(path)) return true;
+            if (GameSlots.Active == "1")
+            {
+                string p, proc;
+                if (GameDetect.FindPetitPlanet(out p, out proc))
+                {
+                    Config.Set("g1.gamePath", p);
+                    Config.Set("g1.processName", proc);
+                    Config.Set("gamePath", p);
+                    Config.Set("processName", proc);
+                    GameSlots.SaveActive();
+                    return true;
+                }
+            }
+            using (var f = new CustomGameForm(path, Config.Get("processName")))
+            {
+                if (f.ShowDialog() != DialogResult.OK || string.IsNullOrEmpty(f.GamePath)) return false;
+                Config.Set("gamePath", f.GamePath);
+                Config.Set("processName", f.ProcessName);
+                GameSlots.SaveActive();
+            }
+            return true;
         }
 
         void PollTick(object s, EventArgs e)
@@ -1231,6 +1288,8 @@ namespace PlanetWall
             {
                 _pollTimer.Stop();
                 Log.Write("等待游戏窗口超时（90 秒）");
+                // 没找到进程窗口 → 弹出进程选择
+                ClaimWindow();
             }
         }
 
@@ -1271,6 +1330,7 @@ namespace PlanetWall
 
         void ExitApp()
         {
+            try { GameSlots.SaveActive(); } catch { }
             if (_overlay != null && !_overlay.IsDisposed) _overlay.Hide();
             bool wasOperate = _iconsHidden;
             _iconsHidden = false;
@@ -1374,6 +1434,8 @@ namespace PlanetWall
             Config.Set("activeGame", slot);
             LoadFrom(slot);
         }
+
+        public static void SaveActive() { SaveTo(Active); }
     }
 
     // ============ 17. 星布谷地自动检测 ============
@@ -1429,7 +1491,17 @@ namespace PlanetWall
                 catch { }
             }
 
-            string[] drives = { "C", "D", "E", "F", "G" };
+            var drives = new List<string>();
+            try
+            {
+                foreach (var d in System.IO.DriveInfo.GetDrives())
+                {
+                    try { if (d.IsReady && d.DriveType == DriveType.Fixed) drives.Add(d.Name.Substring(0, 1)); }
+                    catch { }
+                }
+            }
+            catch { }
+            if (drives.Count == 0) drives.AddRange(new[] { "C", "D", "E", "F" });
             string[] pf = { "Program Files", "Program Files (x86)" };
             string[] sub = {
                 @"miHoYo Launcher\games\PetitPlanet Game\PetitPlanet.exe",
@@ -1960,6 +2032,8 @@ namespace PlanetWall
     {
         RadioButton _rPetit, _rCustom;
         TextBox _info1, _info2;
+        CardPanel _card1, _card2, _card3, _card4, _card5;
+        Button _man1, _man2;
         TextBox _htToggle, _htExit;
         RadioButton _rMask, _rPopup;
         CheckBox _showDesk;
@@ -1976,7 +2050,7 @@ namespace PlanetWall
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
-            ClientSize = new Size(620, 1040);
+            ClientSize = new Size(620, 1050);
             BackColor = Ui.Bg;
 
             var scroll = new Panel();
@@ -2004,97 +2078,76 @@ namespace PlanetWall
             int cw = 566, cx = 24, y = 10;
 
             // ---- 游戏选择 ----
-            var c1 = new CardPanel();
-            c1.Location = new Point(cx, y);
-            c1.Size = new Size(cw, 200);
-            scroll.Controls.Add(c1);
-            c1.Controls.Add(Ui.Lbl("游戏选择", 22, 14, Ui.F11, Ui.Text));
+            _card1 = new CardPanel();
+            _card1.Location = new Point(cx, y);
+            _card1.Size = new Size(cw, 200);
+            scroll.Controls.Add(_card1);
+            _card1.Controls.Add(Ui.Lbl("游戏选择", 22, 14, Ui.F11, Ui.Text));
             _rPetit = Ui.Rad("星布谷地", 22, 44);
             _rCustom = Ui.Rad("其他游戏", 22, 124);
             _rPetit.CheckedChanged += (s, e) => { if (!_init && _rPetit.Checked) SwitchGame(1); };
             _rCustom.CheckedChanged += (s, e) => { if (!_init && _rCustom.Checked) SwitchGame(2); };
-            c1.Controls.Add(_rPetit);
-            c1.Controls.Add(_rCustom);
+            _card1.Controls.Add(_rPetit);
+            _card1.Controls.Add(_rCustom);
             var detect = Ui.Btn("自动检测", 110, 42, 76, 26, Ui.Sky, Color.White);
             detect.Click += (s, e) => ForceDetect();
-            c1.Controls.Add(detect);
-            var man1 = Ui.Btn("手动选择", 192, 42, 84, 26, Ui.Soft, Ui.Text);
-            man1.Click += (s, e) => ManualPickPath(1);
-            c1.Controls.Add(man1);
+            _card1.Controls.Add(detect);
+            _man1 = Ui.Btn("手动选择", 192, 42, 84, 26, Ui.Soft, Ui.Text);
+            _man1.Click += (s, e) => ManualPickPath(1);
+            _card1.Controls.Add(_man1);
             _info1 = MakeInfo();
             _info1.Location = new Point(44, 70);
-            c1.Controls.Add(_info1);
-            var man2 = Ui.Btn("手动选择", 110, 122, 84, 26, Ui.Soft, Ui.Text);
-            man2.Click += (s, e) => ManualPickPath(2);
-            c1.Controls.Add(man2);
+            _card1.Controls.Add(_info1);
+            _man2 = Ui.Btn("手动选择", 110, 122, 84, 26, Ui.Soft, Ui.Text);
+            _man2.Click += (s, e) => ManualPickPath(2);
+            _card1.Controls.Add(_man2);
             _info2 = MakeInfo();
             _info2.Location = new Point(44, 150);
-            c1.Controls.Add(_info2);
+            _card1.Controls.Add(_info2);
 
             y += 200 + 12;
 
-            // ---- 快捷键 ----
-            var c2 = new CardPanel();
-            c2.Location = new Point(cx, y);
-            c2.Size = new Size(cw, 120);
-            scroll.Controls.Add(c2);
-            c2.Controls.Add(Ui.Lbl("快捷键", 22, 14, Ui.F11, Ui.Text));
-            c2.Controls.Add(Ui.Lbl("切换壁纸 / 操作", 22, 50, Ui.F9, Ui.TextSoft));
-            _htToggle = Ui.Tb(160, 50, 170);
-            c2.Controls.Add(_htToggle);
-            var cap1 = Ui.Btn("识别", 340, 50, 70, 28, Ui.Sky, Color.White);
-            cap1.Click += (s, e) => { var hk = CaptureHotkey(); if (hk != null) _htToggle.Text = hk; };
-            c2.Controls.Add(cap1);
-            c2.Controls.Add(Ui.Lbl("退出程序", 22, 82, Ui.F9, Ui.TextSoft));
-            _htExit = Ui.Tb(160, 82, 170);
-            c2.Controls.Add(_htExit);
-            var cap2 = Ui.Btn("识别", 340, 82, 70, 28, Ui.Sky, Color.White);
-            cap2.Click += (s, e) => { var hk = CaptureHotkey(); if (hk != null) _htExit.Text = hk; };
-            c2.Controls.Add(cap2);
-
-            y += 120 + 12;
-
             // ---- 显示 ----
-            var c3 = new CardPanel();
-            c3.Location = new Point(cx, y);
-            c3.Size = new Size(cw, 230);
-            scroll.Controls.Add(c3);
-            c3.Controls.Add(Ui.Lbl("显示", 22, 14, Ui.F11, Ui.Text));
-            c3.Controls.Add(Ui.Lbl("操作模式（可自行测试）", 22, 48, Ui.F9, Ui.TextSoft));
+            _card2 = new CardPanel();
+            _card2.Location = new Point(cx, y);
+            _card2.Size = new Size(cw, 230);
+            scroll.Controls.Add(_card2);
+            _card2.Controls.Add(Ui.Lbl("显示", 22, 14, Ui.F11, Ui.Text));
+            _card2.Controls.Add(Ui.Lbl("操作模式（可自行测试）", 22, 48, Ui.F9, Ui.TextSoft));
             _rMask = Ui.Rad("遮罩模式", 22, 72);
             _rPopup = Ui.Rad("弹出模式", 22, 146);
-            c3.Controls.Add(_rMask);
-            c3.Controls.Add(_rPopup);
-            c3.Controls.Add(Ui.Lbl("产生一个透明层，可直接点击，适用于「星布谷地」", 44, 94, Ui.F9, Ui.TextSoft));
+            _card2.Controls.Add(_rMask);
+            _card2.Controls.Add(_rPopup);
+            _card2.Controls.Add(Ui.Lbl("产生一个透明层，可直接点击，适用于「星布谷地」", 44, 94, Ui.F9, Ui.TextSoft));
             _showDesk = Ui.Chk("进入时最小化其它窗口（显示桌面）", 44, 116);
-            c3.Controls.Add(_showDesk);
+            _card2.Controls.Add(_showDesk);
             _popupDesc = Ui.Lbl("直接弹出游戏窗口，适用于「原神」等操作复杂的游戏", 44, 168, Ui.F9, Ui.TextSoft);
-            c3.Controls.Add(_popupDesc);
+            _card2.Controls.Add(_popupDesc);
             _targetLabel = Ui.Lbl("目标显示器", 22, 196, Ui.F9, Ui.TextSoft);
-            c3.Controls.Add(_targetLabel);
+            _card2.Controls.Add(_targetLabel);
             _display = new ComboBox();
             _display.DropDownStyle = ComboBoxStyle.DropDownList;
             _display.Location = new Point(160, 194);
             _display.Width = 220;
             _display.Font = Ui.F10;
-            c3.Controls.Add(_display);
+            _card2.Controls.Add(_display);
             _identifyBtn = Ui.Btn("标识显示器", 390, 192, 100, 28, Ui.Sky, Color.White);
             _identifyBtn.Click += (s, e) => { try { DisplayIdentify.Show(); } catch { } };
-            c3.Controls.Add(_identifyBtn);
+            _card2.Controls.Add(_identifyBtn);
             _rMask.CheckedChanged += (s, e) => { if (_rMask.Checked) LayoutMode(); };
             _rPopup.CheckedChanged += (s, e) => { if (_rPopup.Checked) LayoutMode(); };
 
             y += 230 + 12;
 
             // ---- 音频 ----
-            var c4 = new CardPanel();
-            c4.Location = new Point(cx, y);
-            c4.Size = new Size(cw, 110);
-            scroll.Controls.Add(c4);
-            c4.Controls.Add(Ui.Lbl("音频", 22, 14, Ui.F11, Ui.Text));
+            _card3 = new CardPanel();
+            _card3.Location = new Point(cx, y);
+            _card3.Size = new Size(cw, 110);
+            scroll.Controls.Add(_card3);
+            _card3.Controls.Add(Ui.Lbl("音频", 22, 14, Ui.F11, Ui.Text));
             _mute = Ui.Chk("启动时静音", 22, 48);
-            c4.Controls.Add(_mute);
-            c4.Controls.Add(Ui.Lbl("音量", 22, 80, Ui.F9, Ui.TextSoft));
+            _card3.Controls.Add(_mute);
+            _card3.Controls.Add(Ui.Lbl("音量", 22, 80, Ui.F9, Ui.TextSoft));
             _volume = new TrackBar();
             _volume.Minimum = 0;
             _volume.Maximum = 100;
@@ -2102,32 +2155,54 @@ namespace PlanetWall
             _volume.Location = new Point(72, 74);
             _volume.Width = 360;
             _volume.Scroll += (s, e) => { if (_volLabel != null) _volLabel.Text = _volume.Value + "%"; };
-            c4.Controls.Add(_volume);
+            _card3.Controls.Add(_volume);
             _volLabel = Ui.Lbl("60%", 450, 80, Ui.F10, Ui.Text);
-            c4.Controls.Add(_volLabel);
+            _card3.Controls.Add(_volLabel);
 
             y += 110 + 12;
 
+            // ---- 快捷键 ----
+            _card4 = new CardPanel();
+            _card4.Location = new Point(cx, y);
+            _card4.Size = new Size(cw, 120);
+            scroll.Controls.Add(_card4);
+            _card4.Controls.Add(Ui.Lbl("快捷键", 22, 14, Ui.F11, Ui.Text));
+            _card4.Controls.Add(Ui.Lbl("切换壁纸与操作游戏", 22, 50, Ui.F9, Ui.TextSoft));
+            _htToggle = Ui.Tb(160, 50, 170);
+            _card4.Controls.Add(_htToggle);
+            var cap1 = Ui.Btn("识别", 340, 50, 70, 28, Ui.Sky, Color.White);
+            cap1.Click += (s, e) => { var hk = CaptureHotkey(); if (hk != null) _htToggle.Text = hk; };
+            _card4.Controls.Add(cap1);
+            _card4.Controls.Add(Ui.Lbl("退出程序", 22, 82, Ui.F9, Ui.TextSoft));
+            _htExit = Ui.Tb(160, 82, 170);
+            _card4.Controls.Add(_htExit);
+            var cap2 = Ui.Btn("识别", 340, 82, 70, 28, Ui.Sky, Color.White);
+            cap2.Click += (s, e) => { var hk = CaptureHotkey(); if (hk != null) _htExit.Text = hk; };
+            _card4.Controls.Add(cap2);
+
+            y += 120 + 12;
+
             // ---- 通用 ----
-            var c5 = new CardPanel();
-            c5.Location = new Point(cx, y);
-            c5.Size = new Size(cw, 160);
-            scroll.Controls.Add(c5);
-            c5.Controls.Add(Ui.Lbl("通用", 22, 14, Ui.F11, Ui.Text));
+            _card5 = new CardPanel();
+            _card5.Location = new Point(cx, y);
+            _card5.Size = new Size(cw, 170);
+            scroll.Controls.Add(_card5);
+            _card5.Controls.Add(Ui.Lbl("通用", 22, 14, Ui.F11, Ui.Text));
             _statusTip = Ui.Chk("屏幕底部显示状态提示", 22, 46);
             _autoStart = Ui.Chk("开机自动启动", 22, 78);
-            c5.Controls.Add(_statusTip);
-            c5.Controls.Add(_autoStart);
-            c5.Controls.Add(Ui.Lbl("延时", 150, 80, Ui.F9, Ui.TextSoft));
+            _card5.Controls.Add(_statusTip);
+            _card5.Controls.Add(_autoStart);
+            _card5.Controls.Add(Ui.Lbl("启动延时", 150, 80, Ui.F9, Ui.TextSoft));
             _autoStartDelay = new ComboBox();
             _autoStartDelay.DropDownStyle = ComboBoxStyle.DropDownList;
             _autoStartDelay.Font = Ui.F10;
-            _autoStartDelay.Location = new Point(190, 76);
+            _autoStartDelay.Location = new Point(210, 76);
             _autoStartDelay.Width = 90;
             _autoStartDelay.Items.AddRange(new object[] { "0 秒", "10 秒", "20 秒", "30 秒", "60 秒" });
-            c5.Controls.Add(_autoStartDelay);
+            _card5.Controls.Add(_autoStartDelay);
+            _card5.Controls.Add(Ui.Lbl("防止电脑开机时卡顿", 306, 80, Ui.F9, Ui.TextSoft));
             _autoLaunch = Ui.Chk("启动软件时自动启动游戏", 22, 112);
-            c5.Controls.Add(_autoLaunch);
+            _card5.Controls.Add(_autoLaunch);
 
             _init = true;
             LoadAll();
@@ -2205,6 +2280,39 @@ namespace PlanetWall
             _rCustom.Checked = !isPetit;
             _info1.Text = SlotInfo("1");
             _info2.Text = SlotInfo("2");
+            LayoutGameCard();
+        }
+
+        void LayoutGameCard()
+        {
+            if (_card1 == null || _info1 == null || _info2 == null) return;
+            int h1 = InfoHeight(_info1.Text);
+            _info1.Height = h1;
+            int row2Y = _info1.Top + h1 + 8;
+            if (_rCustom != null) _rCustom.Location = new Point(22, row2Y);
+            if (_man2 != null) _man2.Location = new Point(110, row2Y - 2);
+            _info2.Location = new Point(44, row2Y + 26);
+            int h2 = InfoHeight(_info2.Text);
+            _info2.Height = h2;
+            int cardH = _info2.Top + h2 + 10;
+            _card1.Height = cardH;
+
+            int y = _card1.Top + cardH + 12;
+            var cards = new[] { _card2, _card3, _card4, _card5 };
+            foreach (var c in cards)
+            {
+                if (c == null) continue;
+                c.Top = y;
+                y += c.Height + 12;
+            }
+        }
+
+        int InfoHeight(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 34;
+            var sz = TextRenderer.MeasureText(text, Ui.F9, new Size(490, 0), TextFormatFlags.WordBreak);
+            int h = sz.Height + 8;
+            return h < 34 ? 34 : h;
         }
 
         string SlotInfo(string slot)
@@ -2247,16 +2355,33 @@ namespace PlanetWall
 
         void ForceDetect()
         {
-            if (TryDetectPetitPlanet())
+            Cursor = Cursors.WaitCursor;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
-                UpdateGameSelection();
-                MessageBox.Show("已检测到星布谷地：\n" + Config.Get("g1.gamePath"), "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            else
-            {
-                MessageBox.Show("未自动检测到星布谷地，请手动选择路径与进程。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                ManualPickPath(1);
-            }
+                string p = "", proc = "";
+                bool ok = GameDetect.FindPetitPlanet(out p, out proc);
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        try { Cursor = Cursors.Default; } catch { }
+                        if (ok)
+                        {
+                            Config.Set("g1.gamePath", p);
+                            Config.Set("g1.processName", proc);
+                            if (GameSlots.Active == "1") { Config.Set("gamePath", p); Config.Set("processName", proc); }
+                            UpdateGameSelection();
+                            MessageBox.Show("已检测到星布谷地：\n" + p, "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        else
+                        {
+                            MessageBox.Show("未自动检测到星布谷地，请手动选择路径与进程。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            ManualPickPath(1);
+                        }
+                    }));
+                }
+                catch { }
+            });
         }
 
         void ApplyPerGameToConfig()
@@ -2335,6 +2460,7 @@ namespace PlanetWall
                     Config.Set("gamePath", f.GamePath);
                     Config.Set("processName", f.ProcessName);
                 }
+                GameSlots.SaveActive();
                 UpdateGameSelection();
             }
         }
@@ -2342,6 +2468,7 @@ namespace PlanetWall
         void SaveAll()
         {
             ApplyPerGameToConfig();
+            GameSlots.SaveActive();
             Config.Set("statusTip", _statusTip.Checked ? "true" : "false");
             Config.Set("autoStart", _autoStart.Checked ? "true" : "false");
             int delay = DelayValues[_autoStartDelay.SelectedIndex];
