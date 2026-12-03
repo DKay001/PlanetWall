@@ -16,3 +16,6 @@ Desktop.ini
 *.user
 *.suo
 .vs/
+
+# 开发/harness 过程产物（不纳入仓库）
+dev/

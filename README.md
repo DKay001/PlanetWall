@@ -44,15 +44,15 @@ Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `Plane
 ## 文件结构
 
 ```
-PlanetWall.cs     主程序源码（单文件 C#，.NET Framework 4.x）
-build.bat                 编译脚本
+PlanetWall.cs             主程序源码（单文件 C#，.NET Framework 4.x）
+build.bat                 编译脚本（csc 一键编译，无需开发环境）
 app.manifest              管理员权限 + DPI 感知清单
-config.example.ini        配置示例
-icon.ico                  应用图标（背景版，exe 用）
-icon.png                  应用图标（背景版，托盘/窗体用）
-icon_transparent.png      应用图标（透明版，界面装饰用）
-logo_source.jpg           图标原图
-make_icon.py              图标生成脚本
+config.example.ini        配置示例（复制为 config.ini 使用）
+icon.ico                  exe 文件图标（背景版）
+icon.png                  托盘/窗体图标（背景版）
+icon_transparent.png      界面装饰图标（透明版）
+README.md                 项目说明
+LICENSE                   MIT 许可证
 ```
 
 ## 许可证
