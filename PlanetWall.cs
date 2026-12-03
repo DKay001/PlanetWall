@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -86,6 +87,8 @@ namespace PlanetWall
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint crKey, byte bAlpha, uint dwFlags);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
 
         public const int GWL_EXSTYLE = -20;
         public const long WS_EX_LAYERED = 0x00080000L;
@@ -736,6 +739,17 @@ namespace PlanetWall
             }
             base.WndProc(ref m);
         }
+
+        public void Reload()
+        {
+            try
+            {
+                Native.UnregisterHotKey(Handle, HOTKEY_TOGGLE);
+                Native.UnregisterHotKey(Handle, HOTKEY_EXIT);
+            }
+            catch { }
+            Register();
+        }
     }
 
     // ============ 6.5 透明输入转发层（操作模式：捕获鼠标/键盘转发给壁纸中的游戏） ============
@@ -918,7 +932,7 @@ namespace PlanetWall
             BuildMenu();
 
             _icon = new NotifyIcon();
-            _icon.Icon = CreateTrayIcon();
+            _icon.Icon = AppIcon.Load();
             _icon.Text = "布谷壁纸";
             _icon.ContextMenuStrip = _menu;
             _icon.DoubleClick += (s, e) => ToggleMode();
@@ -939,6 +953,8 @@ namespace PlanetWall
         {
             _menu = new ContextMenuStrip();
 
+            _menu.Items.Add("打开设置…", null, (s, e) => OpenSettings());
+            _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("启动游戏并嵌入", null, (s, e) => StartGame());
             _menu.Items.Add("连接已有窗口并嵌入", null, (s, e) => { Game.Embed(); if (!Game.Embedded) MessageBox.Show("嵌入失败：请确认游戏已设为「窗口化/无边框」，并查看同目录 log.txt 里的「WorkerW 诊断」信息。"); UpdateStatus(); });
             _menu.Items.Add("连接其它运行中的游戏…", null, (s, e) => ConnectOtherGame());
@@ -985,6 +1001,18 @@ namespace PlanetWall
             _menu.Items.Add("切换为全屏", null, (s, e) => Game.SwitchToFullscreen());
             _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add("退出", null, (s, e) => ExitApp());
+        }
+
+        void OpenSettings()
+        {
+            try
+            {
+                using (var f = new SettingsForm())
+                    f.ShowDialog();
+            }
+            catch (Exception e) { Log.Write("打开设置失败: " + e.Message); MessageBox.Show("打开设置失败：" + e.Message); }
+            try { _form.Reload(); } catch { }
+            UpdateStatus();
         }
 
         void RefreshDisplayMenu()
@@ -1140,7 +1168,7 @@ namespace PlanetWall
             catch (Exception e) { Log.Write("UndoMinimizeALL 失败: " + e.Message); }
         }
 
-        static Icon CreateTrayIcon()
+        public static Icon CreateTrayIcon()
         {
             var bmp = new Bitmap(32, 32);
             using (var g = Graphics.FromImage(bmp))
@@ -1289,8 +1317,608 @@ namespace PlanetWall
                 Config.Load();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+
+                // 首次运行（没有 config.ini）显示安装向导
+                try
+                {
+                    if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.ini")))
+                    {
+                        using (var setup = new SetupForm())
+                            setup.ShowDialog();
+                    }
+                }
+                catch (Exception e) { Log.Write("安装向导异常: " + e.Message); }
+
                 Application.Run(new TrayApp());
             }
+        }
+    }
+
+    // ============ 9. 图标加载 ============
+    static class AppIcon
+    {
+        static Icon _icon;
+        static Image _image;
+
+        // 软件图标：背景版 PNG（托盘 + 窗体图标）
+        public static Icon Load()
+        {
+            if (_icon != null) return _icon;
+            try
+            {
+                var bytes = ReadRes("icon.png");
+                if (bytes != null)
+                {
+                    using (var bmp = new Bitmap(new MemoryStream(bytes)))
+                    {
+                        IntPtr h = bmp.GetHicon();
+                        _icon = Icon.FromHandle(h); // HICON 随程序存活，无需释放
+                    }
+                }
+            }
+            catch { }
+            if (_icon == null)
+            {
+                try { _icon = TrayApp.CreateTrayIcon(); }
+                catch { _icon = SystemIcons.Application; }
+            }
+            return _icon;
+        }
+
+        // 界面装饰：透明版 PNG
+        public static Image ToImage()
+        {
+            if (_image != null) return _image;
+            try
+            {
+                var bytes = ReadRes("icon_transparent.png");
+                if (bytes != null) _image = new Bitmap(new MemoryStream(bytes));
+            }
+            catch { }
+            if (_image == null)
+            {
+                try { _image = Load().ToBitmap(); } catch { }
+            }
+            return _image;
+        }
+
+        static byte[] ReadRes(string name)
+        {
+            try
+            {
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (var s = asm.GetManifestResourceStream(name))
+                {
+                    if (s == null) return null;
+                    var bytes = new byte[s.Length];
+                    int read = 0;
+                    while (read < bytes.Length)
+                    {
+                        int n = s.Read(bytes, read, bytes.Length - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    return bytes;
+                }
+            }
+            catch { return null; }
+        }
+    }
+
+    // ============ 10. 界面主题（星布谷地风格：奶油底 + 薄荷绿 + 圆角卡片） ============
+    static class Ui
+    {
+        public static readonly Color Bg = Color.FromArgb(255, 249, 238);
+        public static readonly Color Card = Color.FromArgb(255, 255, 252);
+        public static readonly Color Accent = Color.FromArgb(122, 199, 160);
+        public static readonly Color Text = Color.FromArgb(74, 74, 74);
+        public static readonly Color TextSoft = Color.FromArgb(150, 150, 150);
+        public static readonly Color Border = Color.FromArgb(232, 222, 208);
+        public static readonly Color Sky = Color.FromArgb(126, 200, 227);
+        public static readonly Color Soft = Color.FromArgb(235, 228, 214);
+
+        public static readonly Font F9 = new Font("Microsoft YaHei UI", 9f);
+        public static readonly Font F10 = new Font("Microsoft YaHei UI", 10f);
+        public static readonly Font F11 = new Font("Microsoft YaHei UI", 11f);
+        public static readonly Font F12 = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
+        public static readonly Font F15 = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
+
+        public static GraphicsPath Round(Rectangle r, int rad)
+        {
+            var p = new GraphicsPath();
+            int d = Math.Max(2, rad * 2);
+            if (d > r.Height) d = r.Height;
+            if (d > r.Width) d = r.Width;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static Label Lbl(string text, int x, int y, Font f, Color c)
+        {
+            var l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Location = new Point(x, y);
+            l.Font = f;
+            l.ForeColor = c;
+            l.BackColor = Color.Transparent;
+            return l;
+        }
+
+        public static Button Btn(string text, int x, int y, int w, int h, Color fill, Color fore)
+        {
+            var b = new Button();
+            b.Text = text;
+            b.Location = new Point(x, y);
+            b.Size = new Size(w, h);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 0;
+            b.BackColor = fill;
+            b.ForeColor = fore;
+            b.Font = F10;
+            b.Cursor = Cursors.Hand;
+            b.UseVisualStyleBackColor = false;
+            return b;
+        }
+
+        public static TextBox Tb(int x, int y, int w)
+        {
+            var t = new TextBox();
+            t.Location = new Point(x, y);
+            t.Width = w;
+            t.Font = F10;
+            t.BorderStyle = BorderStyle.FixedSingle;
+            t.BackColor = Color.White;
+            return t;
+        }
+
+        public static CheckBox Chk(string text, int x, int y)
+        {
+            var c = new CheckBox();
+            c.Text = text;
+            c.AutoSize = true;
+            c.Location = new Point(x, y);
+            c.Font = F10;
+            c.ForeColor = Text;
+            c.BackColor = Card;
+            return c;
+        }
+
+        public static RadioButton Rad(string text, int x, int y)
+        {
+            var r = new RadioButton();
+            r.Text = text;
+            r.AutoSize = true;
+            r.Location = new Point(x, y);
+            r.Font = F10;
+            r.ForeColor = Text;
+            r.BackColor = Card;
+            return r;
+        }
+    }
+
+    // ============ 11. 圆角白卡片面板 ============
+    class CardPanel : Panel
+    {
+        public CardPanel()
+        {
+            BackColor = Ui.Bg;
+            DoubleBuffered = true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var path = Ui.Round(r, 16))
+            using (var br = new SolidBrush(Ui.Card))
+            using (var pen = new Pen(Ui.Border, 1))
+            {
+                e.Graphics.FillPath(br, path);
+                e.Graphics.DrawPath(pen, path);
+            }
+            base.OnPaint(e);
+        }
+    }
+
+    // ============ 12. 圆角无边框基窗体（自定义顶栏 + 拖动） ============
+    class CozyForm : Form
+    {
+        protected Panel Body;
+
+        public CozyForm(string title, string subtitle)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Ui.Bg;
+            DoubleBuffered = true;
+            Font = Ui.F10;
+            AutoScaleMode = AutoScaleMode.None;
+            try { Icon = AppIcon.Load(); } catch { }
+
+            Body = new Panel();
+            Body.Dock = DockStyle.Fill;
+            Body.BackColor = Ui.Bg;
+            Controls.Add(Body);
+
+            var header = new Panel();
+            header.Dock = DockStyle.Top;
+            header.Height = 80;
+            header.BackColor = Ui.Bg;
+            Controls.Add(header);
+
+            var pic = new PictureBox();
+            pic.Size = new Size(44, 44);
+            pic.Location = new Point(22, 18);
+            pic.SizeMode = PictureBoxSizeMode.Zoom;
+            pic.BackColor = Ui.Bg;
+            try { pic.Image = AppIcon.ToImage(); } catch { }
+            pic.MouseDown += DragForm;
+            header.Controls.Add(pic);
+
+            var t = Ui.Lbl(title, 76, 16, Ui.F12, Ui.Text);
+            t.MouseDown += DragForm;
+            header.Controls.Add(t);
+
+            var st = Ui.Lbl(subtitle, 77, 44, Ui.F9, Ui.TextSoft);
+            st.MouseDown += DragForm;
+            header.Controls.Add(st);
+
+            var close = new Label();
+            close.Text = "✕";
+            close.Size = new Size(34, 34);
+            close.TextAlign = ContentAlignment.MiddleCenter;
+            close.Font = Ui.F11;
+            close.ForeColor = Ui.TextSoft;
+            close.Cursor = Cursors.Hand;
+            close.BackColor = Ui.Bg;
+            close.Click += (s, e) => Close();
+            close.MouseEnter += (s, e) => close.ForeColor = Ui.Text;
+            close.MouseLeave += (s, e) => close.ForeColor = Ui.TextSoft;
+            header.Controls.Add(close);
+            close.Location = new Point(header.Width - 46, 14);
+            header.Resize += (s, e) => close.Location = new Point(header.Width - 46, 14);
+        }
+
+        void DragForm(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                Native.ReleaseCapture();
+                Native.SendMessage(Handle, 0xA1, new IntPtr(2), IntPtr.Zero);
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            try
+            {
+                using (var p = Ui.Round(new Rectangle(0, 0, Width, Height), 18))
+                    Region = new Region(p);
+            }
+            catch { }
+        }
+    }
+
+    // ============ 13. 设置窗口 ============
+    class SettingsForm : CozyForm
+    {
+        TextBox _gamePath, _process, _htToggle, _htExit;
+        RadioButton _rHide, _rFront;
+        ComboBox _display;
+        List<string> _displayVals = new List<string>();
+        CheckBox _mute, _autoWin, _statusTip, _showDesk;
+        TrackBar _volume;
+        Label _volLabel;
+
+        public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
+        {
+            ClientSize = new Size(620, 820);
+            BackColor = Ui.Bg;
+
+            var scroll = new Panel();
+            scroll.Dock = DockStyle.Fill;
+            scroll.AutoScroll = true;
+            scroll.BackColor = Ui.Bg;
+            Body.Controls.Add(scroll);
+
+            var bar = new Panel();
+            bar.Dock = DockStyle.Bottom;
+            bar.Height = 76;
+            bar.BackColor = Ui.Bg;
+            Body.Controls.Add(bar);
+
+            var save = Ui.Btn("保存设置", 24, 20, 150, 40, Ui.Accent, Color.White);
+            save.Click += (s, e) => { SaveAll(); MessageBox.Show("已保存。\n热键修改立即生效，其它设置在下次切换/连接时生效。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Information); };
+            bar.Controls.Add(save);
+
+            var closeBtn = Ui.Btn("关闭", 184, 20, 100, 40, Ui.Soft, Ui.Text);
+            closeBtn.Click += (s, e) => Close();
+            bar.Controls.Add(closeBtn);
+
+            var openDir = Ui.Btn("打开程序目录", 452, 20, 130, 40, Ui.Soft, Ui.Text);
+            openDir.Click += (s, e) => { try { Process.Start("explorer.exe", AppDomain.CurrentDomain.BaseDirectory); } catch { } };
+            bar.Controls.Add(openDir);
+
+            int cw = 566, cx = 24, y = 10;
+
+            // 游戏
+            var c1 = new CardPanel();
+            c1.Location = new Point(cx, y);
+            c1.Size = new Size(cw, 200);
+            scroll.Controls.Add(c1);
+            c1.Controls.Add(Ui.Lbl("游戏", 22, 14, Ui.F11, Ui.Text));
+            c1.Controls.Add(Ui.Lbl("游戏路径", 22, 52, Ui.F9, Ui.TextSoft));
+            _gamePath = Ui.Tb(22, 74, 380);
+            c1.Controls.Add(_gamePath);
+            var browse = Ui.Btn("浏览…", 412, 74, 110, 30, Ui.Sky, Color.White);
+            browse.Click += (s, e) =>
+            {
+                using (var ofd = new OpenFileDialog())
+                {
+                    ofd.Filter = "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*";
+                    if (ofd.ShowDialog() == DialogResult.OK) _gamePath.Text = ofd.FileName;
+                }
+            };
+            c1.Controls.Add(browse);
+            c1.Controls.Add(Ui.Lbl("进程名", 22, 118, Ui.F9, Ui.TextSoft));
+            _process = Ui.Tb(22, 140, 500);
+            c1.Controls.Add(_process);
+
+            y += 200 + 14;
+
+            // 操作
+            var c2 = new CardPanel();
+            c2.Location = new Point(cx, y);
+            c2.Size = new Size(cw, 250);
+            scroll.Controls.Add(c2);
+            c2.Controls.Add(Ui.Lbl("操作", 22, 14, Ui.F11, Ui.Text));
+            c2.Controls.Add(Ui.Lbl("切换热键", 22, 52, Ui.F9, Ui.TextSoft));
+            _htToggle = Ui.Tb(140, 52, 220);
+            c2.Controls.Add(_htToggle);
+            c2.Controls.Add(Ui.Lbl("退出热键", 22, 92, Ui.F9, Ui.TextSoft));
+            _htExit = Ui.Tb(140, 92, 220);
+            c2.Controls.Add(_htExit);
+            c2.Controls.Add(Ui.Lbl("操作模式", 22, 132, Ui.F9, Ui.TextSoft));
+            _rHide = Ui.Rad("点按壁纸（直接点）", 140, 132);
+            _rFront = Ui.Rad("切换窗口（真实键鼠）", 140, 158);
+            c2.Controls.Add(_rHide);
+            c2.Controls.Add(_rFront);
+            c2.Controls.Add(Ui.Lbl("目标显示器", 22, 198, Ui.F9, Ui.TextSoft));
+            _display = new ComboBox();
+            _display.DropDownStyle = ComboBoxStyle.DropDownList;
+            _display.Location = new Point(140, 196);
+            _display.Width = 300;
+            _display.Font = Ui.F10;
+            c2.Controls.Add(_display);
+
+            y += 250 + 14;
+
+            // 音频
+            var c3 = new CardPanel();
+            c3.Location = new Point(cx, y);
+            c3.Size = new Size(cw, 120);
+            scroll.Controls.Add(c3);
+            c3.Controls.Add(Ui.Lbl("音频", 22, 14, Ui.F11, Ui.Text));
+            _mute = Ui.Chk("启动时静音", 22, 52);
+            c3.Controls.Add(_mute);
+            c3.Controls.Add(Ui.Lbl("音量", 22, 86, Ui.F9, Ui.TextSoft));
+            _volume = new TrackBar();
+            _volume.Minimum = 0;
+            _volume.Maximum = 100;
+            _volume.TickStyle = TickStyle.None;
+            _volume.Location = new Point(72, 80);
+            _volume.Width = 380;
+            _volume.Scroll += (s, e) => { if (_volLabel != null) _volLabel.Text = _volume.Value + "%"; };
+            c3.Controls.Add(_volume);
+            _volLabel = Ui.Lbl("60%", 470, 86, Ui.F10, Ui.Text);
+            c3.Controls.Add(_volLabel);
+
+            y += 120 + 14;
+
+            // 行为
+            var c4 = new CardPanel();
+            c4.Location = new Point(cx, y);
+            c4.Size = new Size(cw, 170);
+            scroll.Controls.Add(c4);
+            c4.Controls.Add(Ui.Lbl("行为", 22, 14, Ui.F11, Ui.Text));
+            _autoWin = Ui.Chk("连接时自动把游戏切成窗口模式", 22, 52);
+            _statusTip = Ui.Chk("屏幕底部显示状态提示", 22, 86);
+            _showDesk = Ui.Chk("点按壁纸模式进入时显示桌面（最小化其它窗口）", 22, 120);
+            c4.Controls.Add(_autoWin);
+            c4.Controls.Add(_statusTip);
+            c4.Controls.Add(_showDesk);
+
+            LoadAll();
+        }
+
+        void LoadAll()
+        {
+            _gamePath.Text = Config.Get("gamePath");
+            _process.Text = Config.Get("processName");
+            _htToggle.Text = Config.Get("hotkeyToggle");
+            _htExit.Text = Config.Get("hotkeyExit");
+            string mode = Config.Get("operateMode");
+            _rFront.Checked = mode.Equals("front", StringComparison.OrdinalIgnoreCase);
+            _rHide.Checked = !_rFront.Checked;
+            _mute.Checked = Config.GetBool("mute");
+            _autoWin.Checked = Config.GetBool("autoWindowed");
+            _statusTip.Checked = Config.GetBool("statusTip");
+            _showDesk.Checked = Config.GetBool("showDesktopOnOperate");
+            _volume.Value = Math.Max(0, Math.Min(100, Config.GetInt("volume")));
+            _volLabel.Text = _volume.Value + "%";
+
+            _display.Items.Clear();
+            _displayVals.Clear();
+            _display.Items.Add("主显示器");
+            _displayVals.Add("primary");
+            foreach (Screen sc in Screen.AllScreens)
+            {
+                if (sc.Primary) continue;
+                _display.Items.Add(sc.DeviceName + "  " + sc.Bounds.Width + "x" + sc.Bounds.Height);
+                _displayVals.Add(sc.DeviceName);
+            }
+            string cur = Config.Get("targetDisplay");
+            if (string.IsNullOrEmpty(cur)) cur = "primary";
+            int idx = -1;
+            for (int i = 0; i < _displayVals.Count; i++)
+                if (_displayVals[i].Equals(cur, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+            _display.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+
+        void SaveAll()
+        {
+            Config.Set("gamePath", _gamePath.Text.Trim());
+            Config.Set("processName", _process.Text.Trim());
+            Config.Set("hotkeyToggle", _htToggle.Text.Trim());
+            Config.Set("hotkeyExit", _htExit.Text.Trim());
+            Config.Set("operateMode", _rFront.Checked ? "front" : "hideicons");
+            Config.Set("targetDisplay", _displayVals[_display.SelectedIndex]);
+            Config.Set("mute", _mute.Checked ? "true" : "false");
+            Config.Set("autoWindowed", _autoWin.Checked ? "true" : "false");
+            Config.Set("statusTip", _statusTip.Checked ? "true" : "false");
+            Config.Set("showDesktopOnOperate", _showDesk.Checked ? "true" : "false");
+            Config.Set("volume", _volume.Value.ToString());
+        }
+    }
+
+    // ============ 14. 首次安装向导（欢迎 → 风险提示 → 基本设置） ============
+    class SetupForm : CozyForm
+    {
+        Panel[] _pages;
+        int _page = 0;
+        Button _next, _back;
+        CheckBox _agree;
+        TextBox _gamePath, _process;
+
+        public SetupForm() : base("欢迎使用 布谷壁纸", "首次安装向导")
+        {
+            ClientSize = new Size(560, 560);
+            BackColor = Ui.Bg;
+
+            var scroll = new Panel();
+            scroll.Dock = DockStyle.Fill;
+            scroll.BackColor = Ui.Bg;
+            Body.Controls.Add(scroll);
+
+            var bar = new Panel();
+            bar.Dock = DockStyle.Bottom;
+            bar.Height = 80;
+            bar.BackColor = Ui.Bg;
+            Body.Controls.Add(bar);
+
+            _back = Ui.Btn("上一步", 24, 20, 100, 40, Ui.Soft, Ui.Text);
+            _back.Visible = false;
+            _back.Click += (s, e) => Go(_page - 1);
+            bar.Controls.Add(_back);
+
+            _next = Ui.Btn("下一步", 190, 20, 140, 40, Ui.Accent, Color.White);
+            _next.Click += (s, e) => { if (PageOk()) Go(_page + 1); };
+            bar.Controls.Add(_next);
+
+            _pages = new Panel[3];
+            for (int i = 0; i < 3; i++)
+            {
+                _pages[i] = new Panel();
+                _pages[i].Dock = DockStyle.Fill;
+                _pages[i].BackColor = Ui.Bg;
+                _pages[i].Visible = (i == 0);
+                scroll.Controls.Add(_pages[i]);
+            }
+
+            // 第 0 页：欢迎
+            var p0 = _pages[0];
+            var big = new PictureBox();
+            big.Size = new Size(150, 150);
+            big.Location = new Point((560 - 150) / 2, 30);
+            big.SizeMode = PictureBoxSizeMode.Zoom;
+            big.BackColor = Ui.Bg;
+            try { big.Image = AppIcon.ToImage(); } catch { }
+            p0.Controls.Add(big);
+            var t0 = Ui.Lbl("布谷壁纸", 0, 204, Ui.F15, Ui.Text);
+            t0.AutoSize = false;
+            t0.Width = 560;
+            t0.TextAlign = ContentAlignment.MiddleCenter;
+            p0.Controls.Add(t0);
+            var d0 = Ui.Lbl("把游戏变成桌面壁纸，按热键直接操作。", 0, 248, Ui.F10, Ui.TextSoft);
+            d0.AutoSize = false;
+            d0.Width = 560;
+            d0.TextAlign = ContentAlignment.MiddleCenter;
+            p0.Controls.Add(d0);
+
+            // 第 1 页：风险提示
+            var p1 = _pages[1];
+            p1.Controls.Add(Ui.Lbl("重要提示", 30, 24, Ui.F12, Ui.Text));
+            var risk = new Label();
+            risk.Text = "本工具通过修改游戏窗口、发送模拟按键、转发输入实现画面壁纸化与操作，\n可能违反游戏服务条款，存在账号封禁风险。\n\n请仅用于个人学习研究，后果自负；建议先用小号测试。";
+            risk.Bounds = new Rectangle(30, 66, 500, 240);
+            risk.Font = Ui.F10;
+            risk.ForeColor = Ui.Text;
+            risk.BackColor = Ui.Bg;
+            p1.Controls.Add(risk);
+            _agree = Ui.Chk("我已了解风险，自行承担后果", 30, 320);
+            _agree.BackColor = Ui.Bg;
+            p1.Controls.Add(_agree);
+
+            // 第 2 页：基本设置
+            var p2 = _pages[2];
+            p2.Controls.Add(Ui.Lbl("基本设置", 30, 24, Ui.F12, Ui.Text));
+            p2.Controls.Add(Ui.Lbl("游戏路径", 30, 74, Ui.F9, Ui.TextSoft));
+            _gamePath = Ui.Tb(30, 96, 400);
+            p2.Controls.Add(_gamePath);
+            var br = Ui.Btn("浏览…", 440, 96, 90, 30, Ui.Sky, Color.White);
+            br.Click += (s, e) =>
+            {
+                using (var ofd = new OpenFileDialog())
+                {
+                    ofd.Filter = "可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*";
+                    if (ofd.ShowDialog() == DialogResult.OK) _gamePath.Text = ofd.FileName;
+                }
+            };
+            p2.Controls.Add(br);
+            p2.Controls.Add(Ui.Lbl("进程名", 30, 140, Ui.F9, Ui.TextSoft));
+            _process = Ui.Tb(30, 162, 300);
+            p2.Controls.Add(_process);
+            p2.Controls.Add(Ui.Lbl("可在任务管理器查看进程名；留空则自动取游戏路径的文件名。", 30, 200, Ui.F9, Ui.TextSoft));
+
+            _gamePath.Text = Config.Get("gamePath");
+            _process.Text = Config.Get("processName");
+        }
+
+        void Go(int i)
+        {
+            if (i < 0 || i >= _pages.Length) return;
+            _page = i;
+            for (int k = 0; k < _pages.Length; k++) _pages[k].Visible = (k == i);
+            _back.Visible = i > 0;
+            _next.Text = (i == _pages.Length - 1) ? "完成" : "下一步";
+        }
+
+        bool PageOk()
+        {
+            if (_page == 1 && !_agree.Checked)
+            {
+                MessageBox.Show("请先勾选「我已了解风险」。", "布谷壁纸");
+                return false;
+            }
+            if (_page == _pages.Length - 1)
+            {
+                try
+                {
+                    Config.Set("gamePath", _gamePath.Text.Trim());
+                    Config.Set("processName", _process.Text.Trim());
+                }
+                catch { }
+                DialogResult = DialogResult.OK;
+                Close();
+                return false;
+            }
+            return true;
         }
     }
 }

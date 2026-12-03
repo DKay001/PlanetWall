@@ -15,6 +15,7 @@
   - **点按壁纸（hideicons）**：游戏保持在壁纸层，隐藏桌面图标后直接点击操作（透明输入转发层）。
   - **切换窗口（front）**：热键把游戏还原成普通前台窗口，用真实键鼠操作（适合需要真实输入的游戏，如原神）。
 - 🔔 **屏幕底部半透明状态提示**、**进入操作模式时显示桌面**等，均可开关。
+- 🎨 **星布谷地风格界面**：圆角卡片式设置窗口 + 首次安装向导，行星图标。
 
 ## 快速开始
 
@@ -43,10 +44,15 @@ Windows 自带 .NET Framework 编译器。双击 `build.bat` 即可生成 `Plane
 ## 文件结构
 
 ```
-PlanetWall.cs   主程序源码（单文件 C#，.NET Framework 4.x）
+PlanetWall.cs     主程序源码（单文件 C#，.NET Framework 4.x）
 build.bat                 编译脚本
 app.manifest              管理员权限 + DPI 感知清单
 config.example.ini        配置示例
+icon.ico                  应用图标（背景版，exe 用）
+icon.png                  应用图标（背景版，托盘/窗体用）
+icon_transparent.png      应用图标（透明版，界面装饰用）
+logo_source.jpg           图标原图
+make_icon.py              图标生成脚本
 ```
 
 ## 许可证

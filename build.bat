@@ -1,7 +1,7 @@
 @echo off
 setlocal
 rem ============================================================
-rem  编译《星布谷地》动态壁纸工具（方案A）
+rem  编译 布谷壁纸（PlanetWall）
 rem  双击本文件即可生成 PlanetWall.exe
 rem  无需安装任何开发环境：使用 Windows 自带的 .NET Framework 编译器
 rem ============================================================
@@ -19,6 +19,9 @@ if not exist "%CSC%" (
 echo 正在编译...
 "%CSC%" /nologo /target:winexe /optimize+ /out:PlanetWall.exe ^
     /win32manifest:app.manifest ^
+    /win32icon:icon.ico ^
+    /resource:icon.png ^
+    /resource:icon_transparent.png ^
     /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
     PlanetWall.cs
 
