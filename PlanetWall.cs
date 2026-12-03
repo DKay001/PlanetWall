@@ -996,7 +996,7 @@ namespace PlanetWall
 
             _showDesktopItem = new ToolStripMenuItem("遮罩模式进入时最小化其它窗口") { CheckOnClick = true };
             _showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
-            _showDesktopItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("showDesktopOnOperate", _showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
+            _showDesktopItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("showDesktopOnOperate", _showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); };
             _menu.Items.Add(_showDesktopItem);
 
             _displayMenu = new ToolStripMenuItem("目标显示器");
@@ -1007,7 +1007,7 @@ namespace PlanetWall
             // 音频
             _muteItem = new ToolStripMenuItem("游戏静音") { CheckOnClick = true };
             _muteItem.Checked = Config.GetBool("mute");
-            _muteItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); GameSlots.SaveActive(); };
+            _muteItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Audio.SetMute(Game.GetPid(), _muteItem.Checked); Config.Set("mute", _muteItem.Checked ? "true" : "false"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); };
             _menu.Items.Add(_muteItem);
 
             var vol = new ToolStripMenuItem("音量");
@@ -1021,7 +1021,7 @@ namespace PlanetWall
             // 通用
             _statusTipItem = new ToolStripMenuItem("屏幕底部显示状态提示") { CheckOnClick = true };
             _statusTipItem.Checked = Config.GetBool("statusTip");
-            _statusTipItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("statusTip", _statusTipItem.Checked ? "true" : "false"); };
+            _statusTipItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("statusTip", _statusTipItem.Checked ? "true" : "false"); SettingsForm.NotifyExternalChange(); };
             _menu.Items.Add(_statusTipItem);
 
             _menu.Items.Add(new ToolStripSeparator());
@@ -1082,6 +1082,7 @@ namespace PlanetWall
         {
             Config.Set("targetDisplay", target);
             GameSlots.SaveActive();
+            SettingsForm.NotifyExternalChange();
             if (Game.Embedded) { Game.Restore(); Game.Embed(); }
             RefreshDisplayMenu();
             UpdateStatus();
@@ -1094,12 +1095,12 @@ namespace PlanetWall
 
             var a = new ToolStripMenuItem("遮罩模式（直接点壁纸）");
             a.Checked = current.Equals("hideicons", StringComparison.OrdinalIgnoreCase);
-            a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); GameSlots.SaveActive(); RefreshOperateMenu(); UpdateStatus(); };
+            a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); RefreshOperateMenu(); UpdateStatus(); };
             _operateMenu.DropDownItems.Add(a);
 
             var b = new ToolStripMenuItem("弹出模式（弹出游戏窗口）");
             b.Checked = current.Equals("front", StringComparison.OrdinalIgnoreCase);
-            b.Click += (s, e) => { Config.Set("operateMode", "front"); GameSlots.SaveActive(); RefreshOperateMenu(); UpdateStatus(); };
+            b.Click += (s, e) => { Config.Set("operateMode", "front"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); RefreshOperateMenu(); UpdateStatus(); };
             _operateMenu.DropDownItems.Add(b);
         }
 
@@ -1250,6 +1251,7 @@ namespace PlanetWall
             {
                 Config.Set("volume", ((int)(f * 100)).ToString());
                 GameSlots.SaveActive();
+                SettingsForm.NotifyExternalChange();
                 if (_muteItem.Checked) _muteItem.Checked = false;
             }
         }
@@ -2262,7 +2264,39 @@ namespace PlanetWall
             _init = true;
             LoadAll();
             _init = false;
-            FormClosed += (s, e) => { try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { } };
+            _open = this;
+            FormClosed += (s, e) =>
+            {
+                if (_open == this) _open = null;
+                try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { }
+            };
+        }
+
+        static SettingsForm _open;
+
+        // 托盘里改了设置后，让开着的设置窗重新读取配置
+        public static void NotifyExternalChange()
+        {
+            try { if (_open != null) _open.ReloadFromConfig(); } catch { }
+        }
+
+        void ReloadFromConfig()
+        {
+            if (_init) return;
+            _init = true;
+            try
+            {
+                ReloadPerGameFromConfig();
+                _statusTip.Checked = Config.GetBool("statusTip");
+                _autoStart.Checked = Config.GetBool("autoStart");
+                _autoLaunch.Checked = Config.GetBool("autoLaunchGame");
+                int delayVal = Config.GetInt("autoStartDelay");
+                int di = 0;
+                for (int i = 0; i < DelayValues.Length; i++) if (DelayValues[i] == delayVal) { di = i; break; }
+                _autoStartDelay.SelectedIndex = di;
+                UpdateGameSelection();
+            }
+            finally { _init = false; }
         }
 
         void OnChanged()
