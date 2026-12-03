@@ -635,6 +635,8 @@ namespace PlanetWall
             Default("statusTip", "true");
             Default("showDesktopOnOperate", "false");
             Default("autoStart", "false");
+            Default("autoStartDelay", "20");
+            Default("autoLaunchGame", "false");
             Default("mute", "false");
             Default("volume", "60");
 
@@ -945,6 +947,11 @@ namespace PlanetWall
             _pollTimer.Tick += PollTick;
 
             Log.Write("程序已启动");
+
+            if (Config.GetBool("autoLaunchGame"))
+            {
+                try { StartGame(); } catch { }
+            }
         }
 
         ContextMenuStrip _menu;
@@ -1296,7 +1303,7 @@ namespace PlanetWall
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string ValueName = "PlanetWall";
 
-        public static void Apply(bool enable)
+        public static void Apply(bool enable, int delaySeconds)
         {
             try
             {
@@ -1304,7 +1311,12 @@ namespace PlanetWall
                 {
                     if (key == null) return;
                     if (enable)
-                        key.SetValue(ValueName, "\"" + Application.ExecutablePath + "\"", Microsoft.Win32.RegistryValueKind.String);
+                    {
+                        string exe = Application.ExecutablePath;
+                        string cmd = "\"" + exe + "\"";
+                        if (delaySeconds > 0) cmd += " --delay " + delaySeconds;
+                        key.SetValue(ValueName, cmd, Microsoft.Win32.RegistryValueKind.String);
+                    }
                     else
                         key.DeleteValue(ValueName, false);
                 }
@@ -1425,25 +1437,26 @@ namespace PlanetWall
             Controls.Add(_label);
         }
 
-        protected override void OnKeyDown(KeyEventArgs e)
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            e.Handled = true;
-            e.SuppressKeyPress = true;
-            if (e.KeyCode == Keys.ControlKey || e.KeyCode == Keys.Menu || e.KeyCode == Keys.ShiftKey ||
-                e.KeyCode == Keys.LWin || e.KeyCode == Keys.RWin) return;
+            Keys key = keyData & Keys.KeyCode;
+            if (key == Keys.ControlKey || key == Keys.Menu || key == Keys.ShiftKey ||
+                key == Keys.LWin || key == Keys.RWin)
+                return true;
 
-            string key = KeyName(e.KeyCode);
-            if (key == null) { _label.Text = "不支持的按键，请用字母 / 数字 / F1~F12"; return; }
+            string name = KeyName(key);
+            if (name == null) { _label.Text = "不支持的按键，请用字母 / 数字 / F1~F12"; return true; }
 
             var parts = new List<string>();
-            if (e.Control) parts.Add("Ctrl");
-            if (e.Alt) parts.Add("Alt");
-            if (e.Shift) parts.Add("Shift");
-            if (parts.Count == 0) { _label.Text = "请至少加一个 Ctrl / Alt / Shift"; return; }
-            parts.Add(key);
+            if ((keyData & Keys.Control) != 0) parts.Add("Ctrl");
+            if ((keyData & Keys.Alt) != 0) parts.Add("Alt");
+            if ((keyData & Keys.Shift) != 0) parts.Add("Shift");
+            if (parts.Count == 0) { _label.Text = "请至少加一个 Ctrl / Alt / Shift"; return true; }
+            parts.Add(name);
             Result = string.Join("+", parts);
             DialogResult = DialogResult.OK;
             Close();
+            return true;
         }
 
         static string KeyName(Keys k)
@@ -1460,27 +1473,28 @@ namespace PlanetWall
     // ============ 19. 自定义游戏选择对话框 ============
     class CustomGameForm : Form
     {
-        TextBox _path, _proc;
+        TextBox _path;
+        ComboBox _proc;
         public string GamePath = "";
         public string ProcessName = "";
 
         public CustomGameForm(string initPath, string initProc)
         {
-            Text = "选择其他游戏";
+            Text = "选择游戏路径 / 进程";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(520, 210);
+            ClientSize = new Size(520, 220);
             BackColor = Ui.Bg;
             Font = Ui.F10;
 
-            Controls.Add(Ui.Lbl("游戏路径", 24, 22, Ui.F9, Ui.TextSoft));
-            _path = Ui.Tb(24, 44, 360);
+            Controls.Add(Ui.Lbl("游戏路径", 24, 20, Ui.F9, Ui.TextSoft));
+            _path = Ui.Tb(24, 42, 360);
             _path.Text = initPath;
             Controls.Add(_path);
-            var br = Ui.Btn("浏览…", 392, 44, 100, 30, Ui.Sky, Color.White);
+            var br = Ui.Btn("浏览…", 392, 42, 100, 30, Ui.Sky, Color.White);
             br.Click += (s, e) =>
             {
                 using (var ofd = new OpenFileDialog())
@@ -1489,15 +1503,31 @@ namespace PlanetWall
                     if (ofd.ShowDialog() == DialogResult.OK)
                     {
                         _path.Text = ofd.FileName;
-                        if (string.IsNullOrEmpty(_proc.Text))
-                            _proc.Text = Path.GetFileNameWithoutExtension(ofd.FileName);
+                        string guess = Path.GetFileNameWithoutExtension(ofd.FileName);
+                        if (!string.IsNullOrEmpty(guess)) _proc.Text = guess;
                     }
                 }
             };
             Controls.Add(br);
 
-            Controls.Add(Ui.Lbl("进程名（任务管理器里显示的名字，不含 .exe）", 24, 88, Ui.F9, Ui.TextSoft));
-            _proc = Ui.Tb(24, 110, 300);
+            Controls.Add(Ui.Lbl("进程名（可从运行中的进程选择，也可手动填写）", 24, 86, Ui.F9, Ui.TextSoft));
+            _proc = new ComboBox();
+            _proc.DropDownStyle = ComboBoxStyle.DropDown;
+            _proc.Font = Ui.F10;
+            _proc.Location = new Point(24, 108);
+            _proc.Width = 300;
+            var names = new HashSet<string>();
+            try
+            {
+                foreach (var p in Process.GetProcesses())
+                {
+                    try { if (!string.IsNullOrEmpty(p.ProcessName)) names.Add(p.ProcessName); } catch { }
+                }
+            }
+            catch { }
+            var sorted = new List<string>(names);
+            sorted.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (var n in sorted) _proc.Items.Add(n);
             _proc.Text = initProc;
             Controls.Add(_proc);
 
@@ -1513,12 +1543,59 @@ namespace PlanetWall
         }
     }
 
+    // ============ 20. 标识显示器（每块屏幕闪大号编号） ============
+    static class DisplayIdentify
+    {
+        public static void Show()
+        {
+            var forms = new List<Form>();
+            var screens = Screen.AllScreens;
+            for (int i = 0; i < screens.Length; i++)
+            {
+                var sc = screens[i];
+                var f = new Form();
+                f.FormBorderStyle = FormBorderStyle.None;
+                f.StartPosition = FormStartPosition.Manual;
+                f.Bounds = sc.Bounds;
+                f.TopMost = true;
+                f.BackColor = Color.Black;
+                f.ShowInTaskbar = false;
+                var lbl = new Label();
+                lbl.Text = (i + 1).ToString();
+                lbl.Dock = DockStyle.Fill;
+                lbl.TextAlign = ContentAlignment.MiddleCenter;
+                lbl.Font = new Font("Microsoft YaHei UI", Math.Max(60f, sc.Bounds.Height / 4f), FontStyle.Bold);
+                lbl.ForeColor = Color.White;
+                f.Controls.Add(lbl);
+                f.Show();
+                forms.Add(f);
+            }
+            var t = new Timer();
+            t.Interval = 1500;
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                foreach (var f in forms) { try { f.Close(); f.Dispose(); } catch { } }
+                try { t.Dispose(); } catch { }
+            };
+            t.Start();
+        }
+    }
+
     // ============ 8. 入口 ============
     static class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            int bootDelay = 0;
+            try
+            {
+                for (int i = 0; i < args.Length - 1; i++)
+                    if (args[i] == "--delay") { int.TryParse(args[i + 1], out bootDelay); break; }
+            }
+            catch { }
+
             Application.ThreadException += (s, e) =>
             {
                 Log.Write("未处理异常: " + e.Exception);
@@ -1537,8 +1614,12 @@ namespace PlanetWall
                     MessageBox.Show("程序已在运行（请看任务栏右下角托盘图标）。");
                     return;
                 }
+                if (bootDelay > 0)
+                {
+                    try { System.Threading.Thread.Sleep(Math.Min(bootDelay, 300) * 1000); } catch { }
+                }
                 Config.Load();
-                try { AutoStart.Apply(Config.GetBool("autoStart")); } catch { }
+                try { AutoStart.Apply(Config.GetBool("autoStart"), Config.GetInt("autoStartDelay")); } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
 
@@ -1840,15 +1921,18 @@ namespace PlanetWall
         CheckBox _showDesk;
         Label _popupDesc, _targetLabel;
         ComboBox _display;
+        Button _identifyBtn;
         List<string> _displayVals = new List<string>();
-        CheckBox _mute, _statusTip, _autoStart;
+        CheckBox _mute, _statusTip, _autoStart, _autoLaunch;
+        ComboBox _autoStartDelay;
         TrackBar _volume;
         Label _volLabel;
         bool _init;
+        static readonly int[] DelayValues = { 0, 10, 20, 30, 60 };
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
-            ClientSize = new Size(620, 970);
+            ClientSize = new Size(620, 990);
             BackColor = Ui.Bg;
 
             var scroll = new Panel();
@@ -1881,12 +1965,18 @@ namespace PlanetWall
             c1.Size = new Size(cw, 160);
             scroll.Controls.Add(c1);
             c1.Controls.Add(Ui.Lbl("游戏选择", 22, 14, Ui.F11, Ui.Text));
-            _rPetit = Ui.Rad("星布谷地（自动检测路径 / 进程）", 22, 46);
-            _rCustom = Ui.Rad("其他游戏（自定义路径 / 进程）", 22, 74);
+            _rPetit = Ui.Rad("星布谷地（自动检测）", 22, 44);
+            _rCustom = Ui.Rad("其他游戏（自定义）", 22, 76);
             _rPetit.CheckedChanged += (s, e) => { if (!_init && _rPetit.Checked) SwitchGame(1); };
             _rCustom.CheckedChanged += (s, e) => { if (!_init && _rCustom.Checked) SwitchGame(2); };
             c1.Controls.Add(_rPetit);
             c1.Controls.Add(_rCustom);
+            var man1 = Ui.Btn("手动选择路径…", 230, 42, 120, 26, Ui.Soft, Ui.Text);
+            man1.Click += (s, e) => ManualPickPath(1);
+            c1.Controls.Add(man1);
+            var man2 = Ui.Btn("手动选择路径…", 230, 74, 120, 26, Ui.Soft, Ui.Text);
+            man2.Click += (s, e) => ManualPickPath(2);
+            c1.Controls.Add(man2);
             _gameInfo = Ui.Lbl("", 22, 108, Ui.F9, Ui.TextSoft);
             _gameInfo.AutoSize = false;
             _gameInfo.Width = 520;
@@ -1936,9 +2026,12 @@ namespace PlanetWall
             _display = new ComboBox();
             _display.DropDownStyle = ComboBoxStyle.DropDownList;
             _display.Location = new Point(160, 194);
-            _display.Width = 300;
+            _display.Width = 220;
             _display.Font = Ui.F10;
             c3.Controls.Add(_display);
+            _identifyBtn = Ui.Btn("标识显示器", 390, 192, 100, 28, Ui.Sky, Color.White);
+            _identifyBtn.Click += (s, e) => { try { DisplayIdentify.Show(); } catch { } };
+            c3.Controls.Add(_identifyBtn);
             _rMask.CheckedChanged += (s, e) => { if (_rMask.Checked) LayoutMode(); };
             _rPopup.CheckedChanged += (s, e) => { if (_rPopup.Checked) LayoutMode(); };
 
@@ -1969,13 +2062,23 @@ namespace PlanetWall
             // ---- 通用 ----
             var c5 = new CardPanel();
             c5.Location = new Point(cx, y);
-            c5.Size = new Size(cw, 110);
+            c5.Size = new Size(cw, 160);
             scroll.Controls.Add(c5);
             c5.Controls.Add(Ui.Lbl("通用", 22, 14, Ui.F11, Ui.Text));
             _statusTip = Ui.Chk("屏幕底部显示状态提示", 22, 46);
             _autoStart = Ui.Chk("开机自动启动", 22, 78);
             c5.Controls.Add(_statusTip);
             c5.Controls.Add(_autoStart);
+            c5.Controls.Add(Ui.Lbl("延时", 150, 80, Ui.F9, Ui.TextSoft));
+            _autoStartDelay = new ComboBox();
+            _autoStartDelay.DropDownStyle = ComboBoxStyle.DropDownList;
+            _autoStartDelay.Font = Ui.F10;
+            _autoStartDelay.Location = new Point(190, 76);
+            _autoStartDelay.Width = 90;
+            _autoStartDelay.Items.AddRange(new object[] { "0 秒", "10 秒", "20 秒", "30 秒", "60 秒" });
+            c5.Controls.Add(_autoStartDelay);
+            _autoLaunch = Ui.Chk("启动软件时自动启动游戏", 22, 112);
+            c5.Controls.Add(_autoLaunch);
 
             _init = true;
             LoadAll();
@@ -2001,6 +2104,7 @@ namespace PlanetWall
             if (_popupDesc != null) _popupDesc.Location = new Point(44, py + 22);
             if (_targetLabel != null) _targetLabel.Location = new Point(22, py + 50);
             if (_display != null) _display.Location = new Point(160, py + 48);
+            if (_identifyBtn != null) _identifyBtn.Location = new Point(390, py + 46);
         }
 
         void SwitchGame(int slot)
@@ -2081,14 +2185,15 @@ namespace PlanetWall
         {
             _display.Items.Clear();
             _displayVals.Clear();
-            _display.Items.Add("主显示器");
-            _displayVals.Add("primary");
-            foreach (Screen sc in Screen.AllScreens)
+            var screens = Screen.AllScreens;
+            for (int i = 0; i < screens.Length; i++)
             {
-                if (sc.Primary) continue;
-                _display.Items.Add(sc.DeviceName + "  " + sc.Bounds.Width + "x" + sc.Bounds.Height);
-                _displayVals.Add(sc.DeviceName);
+                var sc = screens[i];
+                string label = string.Format("{0}. {1} · {2}x{3}", i + 1, sc.Primary ? "主显示器" : sc.DeviceName, sc.Bounds.Width, sc.Bounds.Height);
+                _display.Items.Add(label);
+                _displayVals.Add(sc.Primary ? "primary" : sc.DeviceName);
             }
+            if (_display.Items.Count == 0) { _display.Items.Add("1. 主显示器"); _displayVals.Add("primary"); }
             string cur = Config.Get("targetDisplay");
             if (string.IsNullOrEmpty(cur)) cur = "primary";
             int idx = -1;
@@ -2102,8 +2207,31 @@ namespace PlanetWall
             ReloadPerGameFromConfig();
             _statusTip.Checked = Config.GetBool("statusTip");
             _autoStart.Checked = Config.GetBool("autoStart");
+            _autoLaunch.Checked = Config.GetBool("autoLaunchGame");
+            int delayVal = Config.GetInt("autoStartDelay");
+            int di = 0;
+            for (int i = 0; i < DelayValues.Length; i++) if (DelayValues[i] == delayVal) { di = i; break; }
+            _autoStartDelay.SelectedIndex = di;
             UpdateGameSelection();
             LayoutMode();
+        }
+
+        void ManualPickPath(int slot)
+        {
+            string curPath = Config.Get("g" + slot + ".gamePath");
+            string curProc = Config.Get("g" + slot + ".processName");
+            using (var f = new CustomGameForm(curPath, curProc))
+            {
+                if (f.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(f.GamePath)) return;
+                Config.Set("g" + slot + ".gamePath", f.GamePath);
+                Config.Set("g" + slot + ".processName", f.ProcessName);
+                if (GameSlots.Active == slot.ToString())
+                {
+                    Config.Set("gamePath", f.GamePath);
+                    Config.Set("processName", f.ProcessName);
+                }
+                UpdateGameSelection();
+            }
         }
 
         void SaveAll()
@@ -2111,7 +2239,10 @@ namespace PlanetWall
             ApplyPerGameToConfig();
             Config.Set("statusTip", _statusTip.Checked ? "true" : "false");
             Config.Set("autoStart", _autoStart.Checked ? "true" : "false");
-            AutoStart.Apply(_autoStart.Checked);
+            int delay = DelayValues[_autoStartDelay.SelectedIndex];
+            Config.Set("autoStartDelay", delay.ToString());
+            Config.Set("autoLaunchGame", _autoLaunch.Checked ? "true" : "false");
+            AutoStart.Apply(_autoStart.Checked, delay);
         }
     }
 
