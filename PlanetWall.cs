@@ -2124,6 +2124,20 @@ namespace PlanetWall
                         Config.Set("g1.processName", proc);
                     }
                 }
+                // 检测失败 → 弹窗手动选择
+                if (string.IsNullOrEmpty(Config.Get("g1.gamePath")))
+                {
+                    using (var f = new CustomGameForm("", "PetitPlanet"))
+                    {
+                        if (f.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(f.GamePath))
+                        {
+                            UpdateGameSelection();
+                            return;
+                        }
+                        Config.Set("g1.gamePath", f.GamePath);
+                        Config.Set("g1.processName", f.ProcessName);
+                    }
+                }
             }
             else if (string.IsNullOrEmpty(Config.Get("g2.gamePath")))
             {
