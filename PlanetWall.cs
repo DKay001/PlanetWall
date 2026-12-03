@@ -920,6 +920,7 @@ namespace PlanetWall
         OverlayForm _overlay;
         StatusToastForm _toast;
         Timer _pollTimer;
+        Timer _watchTimer;
         int _pollTicks;
         bool _iconsHidden = false;
 
@@ -947,6 +948,11 @@ namespace PlanetWall
             _pollTimer.Interval = 1000;
             _pollTimer.Tick += PollTick;
 
+            _watchTimer = new Timer();
+            _watchTimer.Interval = 3000;
+            _watchTimer.Tick += WatchTick;
+            _watchTimer.Start();
+
             Log.Write("程序已启动");
 
             if (Config.GetBool("autoLaunchGame"))
@@ -961,7 +967,7 @@ namespace PlanetWall
         {
             _menu = new ContextMenuStrip();
 
-            _gameHeader = new ToolStripMenuItem("当前游戏：星布谷地");
+            _gameHeader = new ToolStripMenuItem("当前选择：星布谷地");
             _gameHeader.Enabled = false;
             _menu.Items.Add(_gameHeader);
             _menu.Items.Add(new ToolStripSeparator());
@@ -1159,11 +1165,11 @@ namespace PlanetWall
         {
             if (_gameHeader == null) return;
             if (GameSlots.Active == "1")
-                _gameHeader.Text = "当前游戏：星布谷地";
+                _gameHeader.Text = "当前选择：星布谷地";
             else
             {
                 string proc = Config.Get("processName");
-                _gameHeader.Text = string.IsNullOrEmpty(proc) ? "当前游戏：其他游戏" : ("当前游戏：其他游戏（" + proc + "）");
+                _gameHeader.Text = string.IsNullOrEmpty(proc) ? "当前选择：其他游戏" : ("当前选择：其他游戏（" + proc + "）");
             }
         }
 
@@ -1276,6 +1282,20 @@ namespace PlanetWall
             return true;
         }
 
+        void WatchTick(object s, EventArgs e)
+        {
+            if (!_iconsHidden) return;
+            if (Game.GetPid() != 0) return; // 游戏还在运行
+            // 游戏已退出 → 自动退出遮罩
+            if (_overlay != null && !_overlay.IsDisposed) _overlay.Hide();
+            _iconsHidden = false;
+            Native.SetDesktopIconsVisible(true);
+            if (Config.GetBool("showDesktopOnOperate")) UndoMinimizeAll();
+            ShowStatusTip("游戏已退出，已自动退出遮罩模式");
+            UpdateStatus();
+            Log.Write("游戏已退出，自动退出遮罩模式");
+        }
+
         void PollTick(object s, EventArgs e)
         {
             _pollTicks++;
@@ -1349,6 +1369,7 @@ namespace PlanetWall
             {
                 if (_overlay != null && !_overlay.IsDisposed) _overlay.Dispose();
                 if (_toast != null && !_toast.IsDisposed) _toast.Dispose();
+                if (_watchTimer != null) _watchTimer.Dispose();
                 _icon.Dispose();
                 _menu.Dispose();
                 _form.Dispose();
@@ -2046,6 +2067,7 @@ namespace PlanetWall
         TrackBar _volume;
         Label _volLabel;
         bool _init;
+        Timer _saveTimer;
         static readonly int[] DelayValues = { 0, 10, 20, 30, 60 };
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
@@ -2065,10 +2087,10 @@ namespace PlanetWall
             bar.BackColor = Ui.Bg;
             Body.Controls.Add(bar);
 
-            var save = Ui.Btn("保存设置", 24, 20, 150, 40, Ui.Accent, Color.White);
-            save.Click += (s, e) => { SaveAll(); MessageBox.Show("已保存，已生效。", "布谷壁纸", MessageBoxButtons.OK, MessageBoxIcon.Information); };
-            bar.Controls.Add(save);
-            var closeBtn = Ui.Btn("关闭", 184, 20, 100, 40, Ui.Soft, Ui.Text);
+            var reset = Ui.Btn("恢复默认设置", 24, 20, 130, 40, Ui.Soft, Ui.Text);
+            reset.Click += (s, e) => ResetDefaults();
+            bar.Controls.Add(reset);
+            var closeBtn = Ui.Btn("关闭", 164, 20, 100, 40, Ui.Accent, Color.White);
             closeBtn.Click += (s, e) => Close();
             bar.Controls.Add(closeBtn);
             var openDir = Ui.Btn("打开程序目录", 452, 20, 130, 40, Ui.Soft, Ui.Text);
@@ -2204,9 +2226,53 @@ namespace PlanetWall
             _autoLaunch = Ui.Chk("启动软件时自动启动游戏", 22, 112);
             _card5.Controls.Add(_autoLaunch);
 
+            _saveTimer = new Timer();
+            _saveTimer.Interval = 350;
+            _saveTimer.Tick += (s, e) => { _saveTimer.Stop(); SaveAll(); };
+            _htToggle.TextChanged += (s, e) => OnChanged();
+            _htExit.TextChanged += (s, e) => OnChanged();
+            _mute.CheckedChanged += (s, e) => OnChanged();
+            _showDesk.CheckedChanged += (s, e) => OnChanged();
+            _volume.ValueChanged += (s, e) => OnChanged();
+            _display.SelectedIndexChanged += (s, e) => OnChanged();
+            _statusTip.CheckedChanged += (s, e) => OnChanged();
+            _autoStart.CheckedChanged += (s, e) => OnChanged();
+            _autoStartDelay.SelectedIndexChanged += (s, e) => OnChanged();
+            _autoLaunch.CheckedChanged += (s, e) => OnChanged();
+            _rMask.CheckedChanged += (s, e) => OnChanged();
+            _rPopup.CheckedChanged += (s, e) => OnChanged();
+
             _init = true;
             LoadAll();
             _init = false;
+            FormClosed += (s, e) => { try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { } };
+        }
+
+        void OnChanged()
+        {
+            if (_init) return;
+            if (_saveTimer == null) return;
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
+        void ResetDefaults()
+        {
+            if (MessageBox.Show("确定恢复默认设置吗？\n（不会清除已选择的游戏路径）", "布谷壁纸", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _htToggle.Text = "Ctrl+Alt+G";
+            _htExit.Text = "Ctrl+Alt+X";
+            _rMask.Checked = true;
+            _rPopup.Checked = false;
+            if (_display.Items.Count > 0) _display.SelectedIndex = 0;
+            _mute.Checked = false;
+            _showDesk.Checked = false;
+            _volume.Value = 60;
+            if (_volLabel != null) _volLabel.Text = "60%";
+            _statusTip.Checked = true;
+            _autoStart.Checked = false;
+            _autoStartDelay.SelectedIndex = 2;
+            _autoLaunch.Checked = false;
+            SaveAll();
         }
 
         string CaptureHotkey()
