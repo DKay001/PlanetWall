@@ -869,6 +869,8 @@ namespace PlanetWall
             ClientSize = new Size(460, 360);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -1575,6 +1577,8 @@ namespace PlanetWall
         {
             Text = "识别快捷键";
             FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -1637,6 +1641,8 @@ namespace PlanetWall
         {
             Text = "选择游戏路径 / 进程";
             FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -1999,7 +2005,8 @@ namespace PlanetWall
             BackColor = Ui.Bg;
             DoubleBuffered = true;
             Font = Ui.F10;
-            AutoScaleMode = AutoScaleMode.None;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             try { Icon = AppIcon.Load(); } catch { }
 
             Body = new Panel();
@@ -2012,6 +2019,7 @@ namespace PlanetWall
             header.Height = 80;
             header.BackColor = Ui.Bg;
             Controls.Add(header);
+            header.MouseDown += DragForm;
 
             var pic = new PictureBox();
             pic.Size = new Size(44, 44);
@@ -2055,6 +2063,26 @@ namespace PlanetWall
             }
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            try
+            {
+                // 不同分辨率/缩放下，限制在屏幕工作区内，超出部分交给滚动条
+                var wa = Screen.FromControl(this).WorkingArea;
+                int maxW = Math.Max(320, wa.Width - 24);
+                int maxH = Math.Max(240, wa.Height - 24);
+                int w = Math.Min(ClientSize.Width, maxW);
+                int h = Math.Min(ClientSize.Height, maxH);
+                if (w != ClientSize.Width || h != ClientSize.Height)
+                    ClientSize = new Size(w, h);
+                Location = new Point(
+                    wa.Left + Math.Max(0, (wa.Width - Width) / 2),
+                    wa.Top + Math.Max(0, (wa.Height - Height) / 2));
+            }
+            catch { }
+            base.OnShown(e);
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
@@ -2086,8 +2114,10 @@ namespace PlanetWall
         TrackBar _volume;
         Label _volLabel;
         bool _init;
+        bool _shown;
         Timer _saveTimer;
         static readonly int[] DelayValues = { 0, 10, 20, 30, 60 };
+        float S { get { return _shown ? DeviceDpi / 96f : 1f; } }
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
@@ -2265,6 +2295,7 @@ namespace PlanetWall
             LoadAll();
             _init = false;
             _open = this;
+            Shown += (s, e) => { _shown = true; LayoutGameCard(); };
             FormClosed += (s, e) =>
             {
                 if (_open == this) _open = null;
@@ -2403,33 +2434,36 @@ namespace PlanetWall
         void LayoutGameCard()
         {
             if (_card1 == null || _info1 == null || _info2 == null) return;
+            float s = S;
             int h1 = InfoHeight(_info1.Text);
             _info1.Height = h1;
-            int row2Y = _info1.Top + h1 + 8;
-            if (_rCustom != null) _rCustom.Location = new Point(22, row2Y);
-            if (_man2 != null) _man2.Location = new Point(110, row2Y - 2);
-            _info2.Location = new Point(44, row2Y + 26);
+            int row2Y = _info1.Top + h1 + (int)(8 * s);
+            if (_rCustom != null) _rCustom.Location = new Point((int)(22 * s), row2Y);
+            if (_man2 != null) _man2.Location = new Point((int)(110 * s), row2Y - (int)(2 * s));
+            _info2.Location = new Point((int)(44 * s), row2Y + (int)(26 * s));
             int h2 = InfoHeight(_info2.Text);
             _info2.Height = h2;
-            int cardH = _info2.Top + h2 + 10;
+            int cardH = _info2.Top + h2 + (int)(10 * s);
             _card1.Height = cardH;
 
-            int y = _card1.Top + cardH + 12;
+            int y = _card1.Top + cardH + (int)(12 * s);
             var cards = new[] { _card2, _card3, _card4, _card5 };
             foreach (var c in cards)
             {
                 if (c == null) continue;
                 c.Top = y;
-                y += c.Height + 12;
+                y += c.Height + (int)(12 * s);
             }
         }
 
         int InfoHeight(string text)
         {
-            if (string.IsNullOrEmpty(text)) return 34;
-            var sz = TextRenderer.MeasureText(text, Ui.F9, new Size(490, 0), TextFormatFlags.WordBreak);
+            if (string.IsNullOrEmpty(text)) text = " ";
+            int w = _info1 != null ? Math.Max(120, _info1.Width - 8) : 480;
+            var sz = TextRenderer.MeasureText(text, Ui.F9, new Size(w, 0), TextFormatFlags.WordBreak);
+            int min = TextRenderer.MeasureText("测", Ui.F9).Height * 2;
             int h = sz.Height + 8;
-            return h < 34 ? 34 : h;
+            return h < min ? min : h;
         }
 
         string SlotInfo(string slot)
