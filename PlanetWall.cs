@@ -2546,13 +2546,14 @@ namespace PlanetWall
         void LayoutMode()
         {
             bool mask = _rMask.Checked;
+            float s = _appliedDpi <= 0 ? 1f : _appliedDpi;
             if (_showDesk != null) _showDesk.Visible = mask;
-            int py = mask ? 146 : 116;
-            if (_rPopup != null) _rPopup.Location = new Point(22, py);
-            if (_popupDesc != null) _popupDesc.Location = new Point(44, py + 22);
-            if (_targetLabel != null) _targetLabel.Location = new Point(22, py + 50);
-            if (_display != null) _display.Location = new Point(160, py + 48);
-            if (_identifyBtn != null) _identifyBtn.Location = new Point(390, py + 46);
+            int py = (int)((mask ? 146 : 116) * s);
+            if (_rPopup != null) _rPopup.Location = new Point((int)(22 * s), py);
+            if (_popupDesc != null) _popupDesc.Location = new Point((int)(44 * s), py + (int)(22 * s));
+            if (_targetLabel != null) _targetLabel.Location = new Point((int)(22 * s), py + (int)(50 * s));
+            if (_display != null) _display.Location = new Point((int)(160 * s), py + (int)(48 * s));
+            if (_identifyBtn != null) _identifyBtn.Location = new Point((int)(390 * s), py + (int)(46 * s));
         }
 
         void SwitchGame(int slot)
