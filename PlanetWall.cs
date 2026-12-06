@@ -2246,6 +2246,7 @@ namespace PlanetWall
         TrackBar _volume;
         Label _volLabel;
         bool _init;
+        bool _suppressDisplayReact;
         bool _shown;
         Timer _saveTimer;
         static readonly int[] DelayValues = { 0, 10, 20, 30, 60 };
@@ -2347,6 +2348,19 @@ namespace PlanetWall
             _display.Width = 220;
             _display.Font = Ui.F10;
             _card2.Controls.Add(_display);
+            // 切换目标显示器：立即写入配置，并把已嵌入的游戏重新嵌入到新显示器
+            _display.SelectedIndexChanged += (s, e) =>
+            {
+                if (_init || _suppressDisplayReact) return;
+                try
+                {
+                    if (_display.SelectedIndex >= 0 && _display.SelectedIndex < _displayVals.Count)
+                        Config.Set("targetDisplay", _displayVals[_display.SelectedIndex]);
+                    GameSlots.SaveActive();
+                    if (Game.Embedded) { Game.Restore(); Game.Embed(); }
+                }
+                catch { }
+            };
             _identifyBtn = Ui.Btn("标识显示器", 390, 100, 100, 28, Ui.Sky, Color.White);
             _identifyBtn.Click += (s, e) => { try { DisplayIdentify.Show(); } catch { } };
             _card2.Controls.Add(_identifyBtn);
@@ -2737,23 +2751,28 @@ namespace PlanetWall
 
         void LoadDisplayCombo()
         {
-            _display.Items.Clear();
-            _displayVals.Clear();
-            var screens = Screen.AllScreens;
-            for (int i = 0; i < screens.Length; i++)
+            _suppressDisplayReact = true;
+            try
             {
-                var sc = screens[i];
-                string label = string.Format("{0}. {1} · {2}x{3}", i + 1, sc.Primary ? "主显示器" : sc.DeviceName, sc.Bounds.Width, sc.Bounds.Height);
-                _display.Items.Add(label);
-                _displayVals.Add(sc.Primary ? "primary" : sc.DeviceName);
+                _display.Items.Clear();
+                _displayVals.Clear();
+                var screens = Screen.AllScreens;
+                for (int i = 0; i < screens.Length; i++)
+                {
+                    var sc = screens[i];
+                    string label = string.Format("{0}. {1} · {2}x{3}", i + 1, sc.Primary ? "主显示器" : sc.DeviceName, sc.Bounds.Width, sc.Bounds.Height);
+                    _display.Items.Add(label);
+                    _displayVals.Add(sc.Primary ? "primary" : sc.DeviceName);
+                }
+                if (_display.Items.Count == 0) { _display.Items.Add("1. 主显示器"); _displayVals.Add("primary"); }
+                string cur = Config.Get("targetDisplay");
+                if (string.IsNullOrEmpty(cur)) cur = "primary";
+                int idx = -1;
+                for (int i = 0; i < _displayVals.Count; i++)
+                    if (_displayVals[i].Equals(cur, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+                _display.SelectedIndex = idx >= 0 ? idx : 0;
             }
-            if (_display.Items.Count == 0) { _display.Items.Add("1. 主显示器"); _displayVals.Add("primary"); }
-            string cur = Config.Get("targetDisplay");
-            if (string.IsNullOrEmpty(cur)) cur = "primary";
-            int idx = -1;
-            for (int i = 0; i < _displayVals.Count; i++)
-                if (_displayVals[i].Equals(cur, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
-            _display.SelectedIndex = idx >= 0 ? idx : 0;
+            finally { _suppressDisplayReact = false; }
         }
 
         void LoadAll()
