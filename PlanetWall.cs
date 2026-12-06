@@ -635,7 +635,7 @@ namespace PlanetWall
             Default("processName", "PetitPlanet");
             Default("hotkeyToggle", "Ctrl+Alt+G");
             Default("hotkeyExit", "Ctrl+Alt+X");
-            Default("operateMode", "hideicons"); // hideicons = 隐藏图标直接操作（推荐）；front = 还原成普通窗口
+            Default("operateMode", "front"); // 遮罩模式暂不可用，统一弹出模式
             Default("targetDisplay", "primary");
             Default("autoWindowed", "true");
             Default("statusTip", "true");
@@ -920,9 +920,7 @@ namespace PlanetWall
         ToolStripMenuItem _modeItem;
         ToolStripMenuItem _muteItem;
         ToolStripMenuItem _displayMenu;
-        ToolStripMenuItem _operateMenu;
         ToolStripMenuItem _gameHeader;
-        ToolStripMenuItem _showDesktopItem;
         ToolStripMenuItem _statusTipItem;
         bool _refreshingMenu;
         HotkeyForm _form;
@@ -995,16 +993,7 @@ namespace PlanetWall
             _menu.Items.Add("还原游戏为普通窗口", null, (s, e) => RestoreGameToNormal());
             _menu.Items.Add(new ToolStripSeparator());
 
-            // 显示（按设置页顺序：显示模式 → 显示桌面 → 目标显示器）
-            _operateMenu = new ToolStripMenuItem("显示模式");
-            RefreshOperateMenu();
-            _menu.Items.Add(_operateMenu);
-
-            _showDesktopItem = new ToolStripMenuItem("遮罩模式进入时最小化其它窗口") { CheckOnClick = true };
-            _showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
-            _showDesktopItem.CheckedChanged += (s, e) => { if (_refreshingMenu) return; Config.Set("showDesktopOnOperate", _showDesktopItem.Checked ? "true" : "false"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); };
-            _menu.Items.Add(_showDesktopItem);
-
+            // 显示（遮罩模式暂不可用，仅保留目标显示器）
             _displayMenu = new ToolStripMenuItem("目标显示器");
             RefreshDisplayMenu();
             _menu.Items.Add(_displayMenu);
@@ -1044,10 +1033,8 @@ namespace PlanetWall
             _refreshingMenu = true;
             try
             {
-                RefreshOperateMenu();
                 RefreshDisplayMenu();
                 if (_muteItem != null) _muteItem.Checked = Config.GetBool("mute");
-                if (_showDesktopItem != null) _showDesktopItem.Checked = Config.GetBool("showDesktopOnOperate");
                 if (_statusTipItem != null) _statusTipItem.Checked = Config.GetBool("statusTip");
             }
             finally { _refreshingMenu = false; }
@@ -1093,22 +1080,6 @@ namespace PlanetWall
             if (Game.Embedded) { Game.Restore(); Game.Embed(); }
             RefreshDisplayMenu();
             UpdateStatus();
-        }
-
-        void RefreshOperateMenu()
-        {
-            _operateMenu.DropDownItems.Clear();
-            string current = Config.Get("operateMode");
-
-            var a = new ToolStripMenuItem("遮罩模式（直接点壁纸）");
-            a.Checked = current.Equals("hideicons", StringComparison.OrdinalIgnoreCase);
-            a.Click += (s, e) => { Config.Set("operateMode", "hideicons"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); RefreshOperateMenu(); UpdateStatus(); };
-            _operateMenu.DropDownItems.Add(a);
-
-            var b = new ToolStripMenuItem("弹出模式（弹出游戏窗口）");
-            b.Checked = current.Equals("front", StringComparison.OrdinalIgnoreCase);
-            b.Click += (s, e) => { Config.Set("operateMode", "front"); GameSlots.SaveActive(); SettingsForm.NotifyExternalChange(); RefreshOperateMenu(); UpdateStatus(); };
-            _operateMenu.DropDownItems.Add(b);
         }
 
         static List<KeyValuePair<string, string>> GetRunningGames()
@@ -1171,18 +1142,9 @@ namespace PlanetWall
 
         void UpdateStatus()
         {
-            string mode = Config.Get("operateMode").ToLower();
-            if (mode == "hideicons")
-            {
-                if (!Game.Embedded) _icon.Text = "布谷壁纸 · 未嵌入";
-                else if (_iconsHidden) _icon.Text = "布谷壁纸 · 遮罩模式（可直接点）";
-                else _icon.Text = "布谷壁纸 · 壁纸模式";
-            }
-            else
-            {
-                if (Game.Embedded) _icon.Text = "布谷壁纸 · 壁纸模式";
-                else _icon.Text = "布谷壁纸 · 普通窗口";
-            }
+            // 遮罩模式暂不可用，统一弹出模式
+            if (Game.Embedded) _icon.Text = "布谷壁纸 · 壁纸模式";
+            else _icon.Text = "布谷壁纸 · 普通窗口";
             RefreshMenuState();
         }
 
@@ -1341,36 +1303,9 @@ namespace PlanetWall
 
         void ToggleMode()
         {
-            string mode = Config.Get("operateMode").ToLower();
-            if (mode == "hideicons")
-            {
-                // 保持嵌入壁纸层，只切换桌面图标的显示/隐藏，并开启/关闭输入转发
-                if (!Game.Embedded) Game.Embed();
-                _iconsHidden = !_iconsHidden;
-                if (_iconsHidden)
-                {
-                    if (Config.GetBool("showDesktopOnOperate")) MinimizeAllWindows();
-                    Native.SetDesktopIconsVisible(false);
-                    if (_overlay == null || _overlay.IsDisposed) _overlay = new OverlayForm();
-                    _overlay.Show();
-                    _overlay.Activate();
-                    Native.SetForegroundWindow(_overlay.Handle);
-                    ShowStatusTip("已进入操作模式：直接点壁纸操作游戏");
-                }
-                else
-                {
-                    if (_overlay != null && !_overlay.IsDisposed) _overlay.Hide();
-                    Native.SetDesktopIconsVisible(true);
-                    if (Config.GetBool("showDesktopOnOperate")) UndoMinimizeAll();
-                    ShowStatusTip("已回到壁纸模式");
-                }
-                Log.Write(_iconsHidden ? "已隐藏桌面图标并开启输入转发" : "已恢复桌面图标并关闭输入转发");
-            }
-            else
-            {
-                if (Game.Embedded) Game.Restore();
-                else Game.Embed();
-            }
+            // 遮罩模式暂不可用，统一弹出模式：在壁纸 / 普通窗口之间切换
+            if (Game.Embedded) Game.Restore();
+            else Game.Embed();
             UpdateStatus();
         }
 
@@ -1473,6 +1408,7 @@ namespace PlanetWall
                 Config.Set("g2.showDesktopOnOperate", "false");
             }
             LoadFrom(Active);
+            ForceFront();
         }
 
         public static void SwitchTo(string slot)
@@ -1480,6 +1416,17 @@ namespace PlanetWall
             SaveTo(Active);
             Config.Set("activeGame", slot);
             LoadFrom(slot);
+            ForceFront();
+        }
+
+        // 遮罩模式暂不可用：所有槽位统一为弹出模式
+        static void ForceFront()
+        {
+            if (!"front".Equals(Config.Get("operateMode"), StringComparison.OrdinalIgnoreCase))
+            {
+                Config.Set("operateMode", "front");
+                SaveTo(Active);
+            }
         }
 
         public static void SaveActive() { SaveTo(Active); }
@@ -2290,9 +2237,7 @@ namespace PlanetWall
         CardPanel _card1, _card2, _card3, _card4, _card5;
         Button _man1, _man2;
         TextBox _htToggle, _htExit;
-        RadioButton _rMask, _rPopup;
-        CheckBox _showDesk;
-        Label _popupDesc, _targetLabel;
+        Label _targetLabel;
         ComboBox _display;
         Button _identifyBtn;
         List<string> _displayVals = new List<string>();
@@ -2389,34 +2334,24 @@ namespace PlanetWall
             // ---- 显示 ----
             _card2 = new CardPanel();
             _card2.Location = new Point(cx, y);
-            _card2.Size = new Size(cw, 230);
+            _card2.Size = new Size(cw, 140);
             scroll.Controls.Add(_card2);
             _card2.Controls.Add(Ui.Lbl("显示", 22, 14, Ui.F11, Ui.Text));
-            _card2.Controls.Add(Ui.Lbl("操作模式（可自行测试）", 22, 48, Ui.F9, Ui.TextSoft));
-            _rMask = Ui.Rad("遮罩模式", 22, 72);
-            _rPopup = Ui.Rad("弹出模式", 22, 146);
-            _card2.Controls.Add(_rMask);
-            _card2.Controls.Add(_rPopup);
-            _card2.Controls.Add(Ui.Lbl("产生一个透明层，可直接点击，适用于「星布谷地」", 44, 94, Ui.F9, Ui.TextSoft));
-            _showDesk = Ui.Chk("进入时最小化其它窗口（显示桌面）", 44, 116);
-            _card2.Controls.Add(_showDesk);
-            _popupDesc = Ui.Lbl("直接弹出游戏窗口，适用于「原神」等操作复杂的游戏", 44, 168, Ui.F9, Ui.TextSoft);
-            _card2.Controls.Add(_popupDesc);
-            _targetLabel = Ui.Lbl("目标显示器", 22, 196, Ui.F9, Ui.TextSoft);
+            _card2.Controls.Add(Ui.Lbl("操作模式：弹出模式", 22, 48, Ui.F10, Ui.Text));
+            _card2.Controls.Add(Ui.Lbl("（遮罩模式开发中，暂不可用）", 22, 74, Ui.F9, Ui.TextSoft));
+            _targetLabel = Ui.Lbl("目标显示器", 22, 104, Ui.F9, Ui.TextSoft);
             _card2.Controls.Add(_targetLabel);
             _display = new ComboBox();
             _display.DropDownStyle = ComboBoxStyle.DropDownList;
-            _display.Location = new Point(160, 194);
+            _display.Location = new Point(160, 102);
             _display.Width = 220;
             _display.Font = Ui.F10;
             _card2.Controls.Add(_display);
-            _identifyBtn = Ui.Btn("标识显示器", 390, 192, 100, 28, Ui.Sky, Color.White);
+            _identifyBtn = Ui.Btn("标识显示器", 390, 100, 100, 28, Ui.Sky, Color.White);
             _identifyBtn.Click += (s, e) => { try { DisplayIdentify.Show(); } catch { } };
             _card2.Controls.Add(_identifyBtn);
-            _rMask.CheckedChanged += (s, e) => { if (_rMask.Checked) LayoutMode(); };
-            _rPopup.CheckedChanged += (s, e) => { if (_rPopup.Checked) LayoutMode(); };
 
-            y += 230 + 12;
+            y += 140 + 12;
 
             // ---- 音频 ----
             _card3 = new CardPanel();
@@ -2487,15 +2422,12 @@ namespace PlanetWall
             _htToggle.TextChanged += (s, e) => OnChanged();
             _htExit.TextChanged += (s, e) => OnChanged();
             _mute.CheckedChanged += (s, e) => OnChanged();
-            _showDesk.CheckedChanged += (s, e) => OnChanged();
             _volume.ValueChanged += (s, e) => OnChanged();
             _display.SelectedIndexChanged += (s, e) => OnChanged();
             _statusTip.CheckedChanged += (s, e) => OnChanged();
             _autoStart.CheckedChanged += (s, e) => OnChanged();
             _autoStartDelay.SelectedIndexChanged += (s, e) => OnChanged();
             _autoLaunch.CheckedChanged += (s, e) => OnChanged();
-            _rMask.CheckedChanged += (s, e) => OnChanged();
-            _rPopup.CheckedChanged += (s, e) => OnChanged();
         }
 
         protected override void OnInitialScale(float k, Screen screen)
@@ -2605,11 +2537,8 @@ namespace PlanetWall
             if (MessageBox.Show("确定恢复默认设置吗？\n（不会清除已选择的游戏路径）", "布谷壁纸", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             _htToggle.Text = "Ctrl+Alt+G";
             _htExit.Text = "Ctrl+Alt+X";
-            _rMask.Checked = true;
-            _rPopup.Checked = false;
             if (_display.Items.Count > 0) _display.SelectedIndex = 0;
             _mute.Checked = false;
-            _showDesk.Checked = false;
             _volume.Value = 60;
             if (_volLabel != null) _volLabel.Text = "60%";
             _statusTip.Checked = true;
@@ -2627,19 +2556,6 @@ namespace PlanetWall
                     return f.Result;
             }
             return null;
-        }
-
-        void LayoutMode()
-        {
-            bool mask = _rMask.Checked;
-            float s = _appliedDpi <= 0 ? 1f : _appliedDpi;
-            if (_showDesk != null) _showDesk.Visible = mask;
-            int py = (int)((mask ? 146 : 116) * s);
-            if (_rPopup != null) _rPopup.Location = new Point((int)(22 * s), py);
-            if (_popupDesc != null) _popupDesc.Location = new Point((int)(44 * s), py + (int)(22 * s));
-            if (_targetLabel != null) _targetLabel.Location = new Point((int)(22 * s), py + (int)(50 * s));
-            if (_display != null) _display.Location = new Point((int)(160 * s), py + (int)(48 * s));
-            if (_identifyBtn != null) _identifyBtn.Location = new Point((int)(390 * s), py + (int)(46 * s));
         }
 
         void SwitchGame(int slot)
@@ -2802,11 +2718,10 @@ namespace PlanetWall
         {
             Config.Set("hotkeyToggle", _htToggle.Text.Trim());
             Config.Set("hotkeyExit", _htExit.Text.Trim());
-            Config.Set("operateMode", _rPopup.Checked ? "front" : "hideicons");
+            Config.Set("operateMode", "front"); // 遮罩模式暂不可用，统一弹出模式
             if (_display.SelectedIndex >= 0 && _display.SelectedIndex < _displayVals.Count)
                 Config.Set("targetDisplay", _displayVals[_display.SelectedIndex]);
             Config.Set("mute", _mute.Checked ? "true" : "false");
-            Config.Set("showDesktopOnOperate", _showDesk.Checked ? "true" : "false");
             Config.Set("volume", _volume.Value.ToString());
         }
 
@@ -2814,15 +2729,10 @@ namespace PlanetWall
         {
             _htToggle.Text = Config.Get("hotkeyToggle");
             _htExit.Text = Config.Get("hotkeyExit");
-            string mode = Config.Get("operateMode");
-            _rPopup.Checked = mode.Equals("front", StringComparison.OrdinalIgnoreCase);
-            _rMask.Checked = !_rPopup.Checked;
             _mute.Checked = Config.GetBool("mute");
-            _showDesk.Checked = Config.GetBool("showDesktopOnOperate");
             _volume.Value = Math.Max(0, Math.Min(100, Config.GetInt("volume")));
             _volLabel.Text = _volume.Value + "%";
             LoadDisplayCombo();
-            LayoutMode();
         }
 
         void LoadDisplayCombo()
@@ -2857,7 +2767,6 @@ namespace PlanetWall
             for (int i = 0; i < DelayValues.Length; i++) if (DelayValues[i] == delayVal) { di = i; break; }
             _autoStartDelay.SelectedIndex = di;
             UpdateGameSelection();
-            LayoutMode();
         }
 
         void ManualPickPath(int slot)
