@@ -1317,7 +1317,13 @@ namespace PlanetWall
             _iconsHidden = false;
             Native.SetDesktopIconsVisible(true);
             if (wasOperate && Config.GetBool("showDesktopOnOperate")) UndoMinimizeAll();
-            if (Game.Embedded) Game.RestoreToNormal();
+            // 退出时让游戏恢复全屏
+            try
+            {
+                if (Game.Embedded) Game.RestoreToNormal();
+                Game.SwitchToFullscreen();
+            }
+            catch { }
             try { Native.UnregisterHotKey(_form.Handle, 1); Native.UnregisterHotKey(_form.Handle, 2); } catch { }
             _icon.Visible = false;
             Log.Write("程序退出");
