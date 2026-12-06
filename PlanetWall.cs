@@ -89,6 +89,7 @@ namespace PlanetWall
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
 
         public const int GWL_EXSTYLE = -20;
         public const long WS_EX_LAYERED = 0x00080000L;
@@ -869,8 +870,6 @@ namespace PlanetWall
             ClientSize = new Size(460, 360);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96F, 96F);
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
@@ -1577,8 +1576,6 @@ namespace PlanetWall
         {
             Text = "识别快捷键";
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96F, 96F);
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -1641,8 +1638,6 @@ namespace PlanetWall
         {
             Text = "选择游戏路径 / 进程";
             FormBorderStyle = FormBorderStyle.FixedDialog;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96F, 96F);
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -1997,17 +1992,27 @@ namespace PlanetWall
     class CozyForm : Form
     {
         protected Panel Body;
+        protected float _appliedDpi = 1f;
 
         public CozyForm(string title, string subtitle)
         {
             FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             BackColor = Ui.Bg;
             DoubleBuffered = true;
             Font = Ui.F10;
-            AutoScaleMode = AutoScaleMode.Dpi;
-            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.None;
             try { Icon = AppIcon.Load(); } catch { }
+            DpiChanged += (s, e) =>
+            {
+                try
+                {
+                    uint dpi = Native.GetDpiForWindow(Handle);
+                    ApplyDpi(dpi > 0 ? dpi / 96f : 1f);
+                    CapToScreen(Screen.FromControl(this));
+                }
+                catch { }
+            };
 
             Body = new Panel();
             Body.Dock = DockStyle.Fill;
@@ -2063,24 +2068,56 @@ namespace PlanetWall
             }
         }
 
-        protected override void OnShown(EventArgs e)
+        protected override void OnLoad(EventArgs e)
         {
+            base.OnLoad(e);
             try
             {
-                // 不同分辨率/缩放下，限制在屏幕工作区内，超出部分交给滚动条
-                var wa = Screen.FromControl(this).WorkingArea;
-                int maxW = Math.Max(320, wa.Width - 24);
-                int maxH = Math.Max(240, wa.Height - 24);
-                int w = Math.Min(ClientSize.Width, maxW);
-                int h = Math.Min(ClientSize.Height, maxH);
-                if (w != ClientSize.Width || h != ClientSize.Height)
-                    ClientSize = new Size(w, h);
-                Location = new Point(
-                    wa.Left + Math.Max(0, (wa.Width - Width) / 2),
-                    wa.Top + Math.Max(0, (wa.Height - Height) / 2));
+                // 按鼠标所在显示器打开，并按该显示器 DPI 缩放整个窗体
+                var screen = Screen.FromPoint(Cursor.Position);
+                Location = new Point(screen.Bounds.Left + 20, screen.Bounds.Top + 20);
+                float k = 1f;
+                try
+                {
+                    uint dpi = Native.GetDpiForWindow(Handle);
+                    if (dpi > 0) k = dpi / 96f;
+                }
+                catch { }
+                ApplyDpi(k);
+                CapToScreen(screen);
             }
             catch { }
+        }
+
+        void ApplyDpi(float k)
+        {
+            if (k <= 0) k = 1f;
+            float cur = _appliedDpi <= 0 ? 1f : _appliedDpi;
+            float ratio = k / cur;
+            if (ratio > 0 && Math.Abs(ratio - 1f) > 0.001f)
+                Scale(new SizeF(ratio, ratio));
+            _appliedDpi = k;
+        }
+
+        void CapToScreen(Screen screen)
+        {
+            if (screen == null) screen = Screen.FromControl(this);
+            var wa = screen.WorkingArea;
+            int maxW = Math.Max(320, wa.Width - 24);
+            int maxH = Math.Max(240, wa.Height - 24);
+            int w = Math.Min(ClientSize.Width, maxW);
+            int h = Math.Min(ClientSize.Height, maxH);
+            if (w != ClientSize.Width || h != ClientSize.Height)
+                ClientSize = new Size(w, h);
+            Location = new Point(
+                wa.Left + Math.Max(0, (wa.Width - Width) / 2),
+                wa.Top + Math.Max(0, (wa.Height - Height) / 2));
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
             base.OnShown(e);
+            try { CapToScreen(Screen.FromControl(this)); } catch { }
         }
 
         protected override void OnResize(EventArgs e)
@@ -2117,7 +2154,7 @@ namespace PlanetWall
         bool _shown;
         Timer _saveTimer;
         static readonly int[] DelayValues = { 0, 10, 20, 30, 60 };
-        float S { get { return _shown ? DeviceDpi / 96f : 1f; } }
+        float S { get { return _shown ? _appliedDpi : 1f; } }
 
         public SettingsForm() : base("布谷壁纸 · 设置", "把游戏变成桌面壁纸")
         {
