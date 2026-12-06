@@ -2011,25 +2011,6 @@ namespace PlanetWall
             Font = Ui.F10;
             AutoScaleMode = AutoScaleMode.None;
             try { Icon = AppIcon.Load(); } catch { }
-            DpiChanged += (s, e) =>
-            {
-                try
-                {
-                    float k = 1f;
-                    IntPtr hmon = Native.MonitorFromWindow(Handle, 2);
-                    uint dx, dy;
-                    if (Native.GetDpiForMonitor(hmon, 0, out dx, out dy) == 0 && dx > 0)
-                        k = dx / 96f;
-                    else
-                    {
-                        uint dpi = Native.GetDpiForWindow(Handle);
-                        if (dpi > 0) k = dpi / 96f;
-                    }
-                    ApplyDpi(k);
-                    CapToScreen(Screen.FromControl(this));
-                }
-                catch { }
-            };
             FormClosed += (s, e) =>
             {
                 try { if (_dpiTimer != null) { _dpiTimer.Stop(); _dpiTimer.Dispose(); } } catch { }
@@ -2131,7 +2112,7 @@ namespace PlanetWall
             catch { }
         }
 
-        void ApplyDpi(float k)
+        protected void ApplyDpi(float k)
         {
             if (k <= 0) k = 1f;
             float cur = _appliedDpi <= 0 ? 1f : _appliedDpi;
@@ -2146,7 +2127,7 @@ namespace PlanetWall
 
         protected virtual void OnDpiScaled() { }
 
-        void CapToScreen(Screen screen)
+        protected void CapToScreen(Screen screen)
         {
             if (screen == null) screen = Screen.FromControl(this);
             var wa = screen.WorkingArea;
@@ -2190,14 +2171,17 @@ namespace PlanetWall
                 {
                     float k = dx / 96f;
                     if (Math.Abs(k - _appliedDpi) > 0.001f)
-                    {
-                        ApplyDpi(k);
-                        CapToScreen(Screen.FromControl(this));
-                    }
+                        OnMonitorDpiChanged(k, _appliedDpi);
                 }
             }
             catch { }
             finally { _syncingDpi = false; }
+        }
+
+        protected virtual void OnMonitorDpiChanged(float newScale, float oldScale)
+        {
+            ApplyDpi(newScale);
+            CapToScreen(Screen.FromControl(this));
         }
 
         protected override void OnResize(EventArgs e)
@@ -2240,7 +2224,27 @@ namespace PlanetWall
         {
             ClientSize = new Size(620, 1050);
             BackColor = Ui.Bg;
+            BuildBody();
 
+            _saveTimer = new Timer();
+            _saveTimer.Interval = 350;
+            _saveTimer.Tick += (s, e) => { _saveTimer.Stop(); SaveAll(); };
+
+            _init = true;
+            LoadAll();
+            _init = false;
+            _open = this;
+            Shown += (s, e) => { _shown = true; LayoutGameCard(); };
+            FormClosed += (s, e) =>
+            {
+                if (_open == this) _open = null;
+                try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { }
+            };
+        }
+
+        // 以 96 DPI 逻辑坐标构建整个界面；DPI 变化时用同一套代码重建
+        void BuildBody()
+        {
             var scroll = new Panel();
             scroll.Dock = DockStyle.Fill;
             scroll.AutoScroll = true;
@@ -2392,9 +2396,7 @@ namespace PlanetWall
             _autoLaunch = Ui.Chk("启动软件时自动启动游戏", 22, 112);
             _card5.Controls.Add(_autoLaunch);
 
-            _saveTimer = new Timer();
-            _saveTimer.Interval = 350;
-            _saveTimer.Tick += (s, e) => { _saveTimer.Stop(); SaveAll(); };
+            // 自动保存事件
             _htToggle.TextChanged += (s, e) => OnChanged();
             _htExit.TextChanged += (s, e) => OnChanged();
             _mute.CheckedChanged += (s, e) => OnChanged();
@@ -2407,22 +2409,40 @@ namespace PlanetWall
             _autoLaunch.CheckedChanged += (s, e) => OnChanged();
             _rMask.CheckedChanged += (s, e) => OnChanged();
             _rPopup.CheckedChanged += (s, e) => OnChanged();
+        }
 
+        // DPI 变化（拖到不同缩放的屏幕）：按新 DPI 重建整个界面，避免增量缩放错乱
+        protected override void OnMonitorDpiChanged(float newScale, float oldScale)
+        {
+            RebuildForDpi(newScale);
+        }
+
+        void RebuildForDpi(float scale)
+        {
+            SuspendLayout();
+            bool oldInit = _init;
             _init = true;
-            LoadAll();
-            _init = false;
-            _open = this;
-            Shown += (s, e) =>
+            try
             {
+                var olds = new System.Collections.Generic.List<Control>();
+                foreach (Control c in Body.Controls) olds.Add(c);
+                Body.Controls.Clear();
+                foreach (var c in olds) c.Dispose();
+                _appliedDpi = 1f;
+                ClientSize = new Size(620, 1050);
+                BuildBody();
+                ApplyDpi(scale);
+                CapToScreen(Screen.FromControl(this));
+                LoadAll();
                 _shown = true;
                 LayoutGameCard();
-                try { Log.Write("设置窗布局: 窗体=" + ClientSize.Width + "x" + ClientSize.Height + " card1=" + _card1.Bounds + " card5=" + _card5.Bounds + " info1=" + _info1.Bounds); } catch { }
-            };
-            FormClosed += (s, e) =>
+            }
+            catch { }
+            finally
             {
-                if (_open == this) _open = null;
-                try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { }
-            };
+                _init = oldInit;
+                ResumeLayout(true);
+            }
         }
 
         static SettingsForm _open;
