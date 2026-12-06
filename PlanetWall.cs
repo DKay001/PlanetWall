@@ -2344,10 +2344,13 @@ namespace PlanetWall
             _display = new ComboBox();
             _display.DropDownStyle = ComboBoxStyle.DropDownList;
             _display.Location = new Point(160, 102);
-            _display.Width = 220;
+            _display.Width = 190;
             _display.Font = Ui.F10;
             _card2.Controls.Add(_display);
-            _identifyBtn = Ui.Btn("标识显示器", 390, 100, 100, 28, Ui.Sky, Color.White);
+            var applyDisplay = Ui.Btn("立即切换", 360, 100, 90, 28, Ui.Accent, Color.White);
+            applyDisplay.Click += (s, e) => ApplyDisplayNow();
+            _card2.Controls.Add(applyDisplay);
+            _identifyBtn = Ui.Btn("标识显示器", 460, 100, 100, 28, Ui.Sky, Color.White);
             _identifyBtn.Click += (s, e) => { try { DisplayIdentify.Show(); } catch { } };
             _card2.Controls.Add(_identifyBtn);
 
