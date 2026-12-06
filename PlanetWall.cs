@@ -1886,11 +1886,37 @@ namespace PlanetWall
         public static readonly Color Sky = Color.FromArgb(126, 200, 227);
         public static readonly Color Soft = Color.FromArgb(235, 228, 214);
 
-        public static readonly Font F9 = new Font("Microsoft YaHei UI", 9f);
-        public static readonly Font F10 = new Font("Microsoft YaHei UI", 10f);
-        public static readonly Font F11 = new Font("Microsoft YaHei UI", 11f);
-        public static readonly Font F12 = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
-        public static readonly Font F15 = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
+        public static Font F9, F10, F11, F12, F15;
+        static float _uiScale = 1f;
+
+        static Ui()
+        {
+            BuildFonts();
+        }
+
+        // 按 DPI 缩放字体（像素单位），与手动 Scale 的控件边界保持一致
+        public static void SetScale(float s)
+        {
+            if (s <= 0) s = 1f;
+            if (Math.Abs(s - _uiScale) < 0.001f) return;
+            _uiScale = s;
+            BuildFonts();
+        }
+
+        static void BuildFonts()
+        {
+            float s = _uiScale;
+            try { if (F9 != null) F9.Dispose(); } catch { }
+            try { if (F10 != null) F10.Dispose(); } catch { }
+            try { if (F11 != null) F11.Dispose(); } catch { }
+            try { if (F12 != null) F12.Dispose(); } catch { }
+            try { if (F15 != null) F15.Dispose(); } catch { }
+            F9 = new Font("Microsoft YaHei UI", 12f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            F10 = new Font("Microsoft YaHei UI", 13.33f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            F11 = new Font("Microsoft YaHei UI", 14.67f * s, FontStyle.Regular, GraphicsUnit.Pixel);
+            F12 = new Font("Microsoft YaHei UI", 16f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+            F15 = new Font("Microsoft YaHei UI", 20f * s, FontStyle.Bold, GraphicsUnit.Pixel);
+        }
 
         public static GraphicsPath Round(Rectangle r, int rad)
         {
@@ -2108,9 +2134,8 @@ namespace PlanetWall
                     }
                 }
                 catch { }
-                ApplyDpi(k);
                 Location = new Point(screen.Bounds.Left + 20, screen.Bounds.Top + 20);
-                CapToScreen(screen);
+                OnInitialScale(k, screen);
                 try
                 {
                     var sb = new System.Text.StringBuilder();
@@ -2141,6 +2166,12 @@ namespace PlanetWall
         }
 
         protected virtual void OnDpiScaled() { }
+
+        protected virtual void OnInitialScale(float k, Screen screen)
+        {
+            ApplyDpi(k);
+            CapToScreen(screen);
+        }
 
         protected void CapToScreen(Screen screen)
         {
@@ -2186,7 +2217,10 @@ namespace PlanetWall
                 {
                     float k = dx / 96f;
                     if (Math.Abs(k - _appliedDpi) > 0.001f)
+                    {
+                        Log.Write("DPI变化: " + _appliedDpi.ToString("0.##") + " -> " + k.ToString("0.##") + " (hmon=" + hmon + " dpi=" + dx + ")");
                         OnMonitorDpiChanged(k, _appliedDpi);
+                    }
                 }
             }
             catch { }
@@ -2254,6 +2288,7 @@ namespace PlanetWall
             {
                 if (_open == this) _open = null;
                 try { _saveTimer.Stop(); _saveTimer.Dispose(); } catch { }
+                try { Ui.SetScale(1f); } catch { }
             };
         }
 
@@ -2426,6 +2461,17 @@ namespace PlanetWall
             _rPopup.CheckedChanged += (s, e) => OnChanged();
         }
 
+        protected override void OnInitialScale(float k, Screen screen)
+        {
+            if (k > 1.001f)
+                RebuildForDpi(k);
+            else
+            {
+                ApplyDpi(1f);
+                CapToScreen(screen);
+            }
+        }
+
         // DPI 变化（拖到不同缩放的屏幕）：按新 DPI 重建整个界面，避免增量缩放错乱
         protected override void OnMonitorDpiChanged(float newScale, float oldScale)
         {
@@ -2434,6 +2480,7 @@ namespace PlanetWall
 
         void RebuildForDpi(float scale)
         {
+            Log.Write("重建界面开始: scale=" + scale.ToString("0.##") + " 旧尺寸=" + ClientSize.Width + "x" + ClientSize.Height);
             SuspendLayout();
             bool oldInit = _init;
             _init = true;
@@ -2443,6 +2490,7 @@ namespace PlanetWall
                 foreach (Control c in Body.Controls) olds.Add(c);
                 Body.Controls.Clear();
                 foreach (var c in olds) c.Dispose();
+                Ui.SetScale(scale);
                 _appliedDpi = 1f;
                 ClientSize = new Size(620, 1050);
                 BuildHeader();
@@ -2452,8 +2500,9 @@ namespace PlanetWall
                 LoadAll();
                 _shown = true;
                 LayoutGameCard();
+                Log.Write("重建界面完成: applied=" + _appliedDpi.ToString("0.##") + " 尺寸=" + ClientSize.Width + "x" + ClientSize.Height + " 位置=" + Location.X + "," + Location.Y);
             }
-            catch { }
+            catch (Exception ex) { Log.Write("重建界面异常: " + ex); }
             finally
             {
                 _init = oldInit;
