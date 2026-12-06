@@ -2001,9 +2001,13 @@ namespace PlanetWall
         protected float _appliedDpi = 1f;
         Timer _dpiTimer;
         bool _syncingDpi;
+        string _title, _subtitle;
+        Panel _header;
 
         public CozyForm(string title, string subtitle)
         {
+            _title = title;
+            _subtitle = subtitle;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             BackColor = Ui.Bg;
@@ -2021,12 +2025,23 @@ namespace PlanetWall
             Body.BackColor = Ui.Bg;
             Controls.Add(Body);
 
-            var header = new Panel();
-            header.Dock = DockStyle.Top;
-            header.Height = 80;
-            header.BackColor = Ui.Bg;
-            Controls.Add(header);
-            header.MouseDown += DragForm;
+            BuildHeader();
+        }
+
+        // 构建（或重建）顶部栏：重建时先销毁旧的，保证从 96 DPI 基准重新构建，避免缩放累积
+        protected void BuildHeader()
+        {
+            if (_header != null && !_header.IsDisposed)
+            {
+                Controls.Remove(_header);
+                _header.Dispose();
+            }
+            _header = new Panel();
+            _header.Dock = DockStyle.Top;
+            _header.Height = 80;
+            _header.BackColor = Ui.Bg;
+            Controls.Add(_header);
+            _header.MouseDown += DragForm;
 
             var pic = new PictureBox();
             pic.Size = new Size(44, 44);
@@ -2035,15 +2050,15 @@ namespace PlanetWall
             pic.BackColor = Ui.Bg;
             try { pic.Image = AppIcon.ToImage(); } catch { }
             pic.MouseDown += DragForm;
-            header.Controls.Add(pic);
+            _header.Controls.Add(pic);
 
-            var t = Ui.Lbl(title, 76, 16, Ui.F12, Ui.Text);
+            var t = Ui.Lbl(_title, 76, 16, Ui.F12, Ui.Text);
             t.MouseDown += DragForm;
-            header.Controls.Add(t);
+            _header.Controls.Add(t);
 
-            var st = Ui.Lbl(subtitle, 77, 44, Ui.F9, Ui.TextSoft);
+            var st = Ui.Lbl(_subtitle, 77, 44, Ui.F9, Ui.TextSoft);
             st.MouseDown += DragForm;
-            header.Controls.Add(st);
+            _header.Controls.Add(st);
 
             var close = new Label();
             close.Text = "✕";
@@ -2056,9 +2071,9 @@ namespace PlanetWall
             close.Click += (s, e) => Close();
             close.MouseEnter += (s, e) => close.ForeColor = Ui.Text;
             close.MouseLeave += (s, e) => close.ForeColor = Ui.TextSoft;
-            header.Controls.Add(close);
-            close.Location = new Point(header.Width - 46, 14);
-            header.Resize += (s, e) => close.Location = new Point(header.Width - 46, 14);
+            _header.Controls.Add(close);
+            close.Location = new Point(_header.Width - 46, 14);
+            _header.Resize += (s, e) => { try { close.Location = new Point(_header.Width - 46, 14); } catch { } };
         }
 
         void DragForm(object sender, MouseEventArgs e)
@@ -2430,6 +2445,7 @@ namespace PlanetWall
                 foreach (var c in olds) c.Dispose();
                 _appliedDpi = 1f;
                 ClientSize = new Size(620, 1050);
+                BuildHeader();
                 BuildBody();
                 ApplyDpi(scale);
                 CapToScreen(Screen.FromControl(this));
