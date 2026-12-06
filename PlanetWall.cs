@@ -2191,6 +2191,37 @@ namespace PlanetWall
             if (x + Width > wa.Right) x = wa.Right - Width;
             if (y + Height > wa.Bottom) y = wa.Bottom - Height;
             Location = new Point(x, y);
+            Log.Write("窗口适配: 工作区=" + wa.Width + "x" + wa.Height + " 尺寸=" + ClientSize.Width + "x" + ClientSize.Height + " 位置=" + Location.X + "," + Location.Y);
+        }
+
+        // 只做"压回工作区"，不重新居中；可在计时器里反复调用，防止系统按建议矩形把窗口撑超屏
+        protected void ClampToScreen()
+        {
+            try
+            {
+                var screen = Screen.FromControl(this);
+                var wa = screen.WorkingArea;
+                int maxW = Math.Max(320, wa.Width - 32);
+                int maxH = Math.Max(240, wa.Height - 48);
+                int w = Math.Min(Width, maxW);
+                int h = Math.Min(Height, maxH);
+                if (w != Width || h != Height)
+                {
+                    ClientSize = new Size(w, h);
+                    Log.Write("窗口超屏已压缩: " + w + "x" + h + " (工作区 " + wa.Width + "x" + wa.Height + ")");
+                }
+                int x = Left, y = Top;
+                if (x < wa.Left) x = wa.Left;
+                if (y < wa.Top) y = wa.Top;
+                if (x + Width > wa.Right) x = wa.Right - Width;
+                if (y + Height > wa.Bottom) y = wa.Bottom - Height;
+                if (x != Left || y != Top)
+                {
+                    Location = new Point(x, y);
+                    Log.Write("窗口越界已移回: " + x + "," + y);
+                }
+            }
+            catch { }
         }
 
         protected override void OnShown(EventArgs e)
@@ -2227,6 +2258,7 @@ namespace PlanetWall
                         OnMonitorDpiChanged(k, _appliedDpi);
                     }
                 }
+                ClampToScreen();
             }
             catch { }
             finally { _syncingDpi = false; }
