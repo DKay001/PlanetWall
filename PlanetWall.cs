@@ -2714,6 +2714,18 @@ namespace PlanetWall
             });
         }
 
+        void ApplyDisplayNow()
+        {
+            try
+            {
+                if (_display.SelectedIndex >= 0 && _display.SelectedIndex < _displayVals.Count)
+                    Config.Set("targetDisplay", _displayVals[_display.SelectedIndex]);
+                GameSlots.SaveActive();
+                if (Game.Embedded) { Game.Restore(); Game.Embed(); }
+            }
+            catch { }
+        }
+
         void ApplyPerGameToConfig()
         {
             Config.Set("hotkeyToggle", _htToggle.Text.Trim());
