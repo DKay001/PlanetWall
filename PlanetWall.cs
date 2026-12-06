@@ -1055,6 +1055,7 @@ namespace PlanetWall
 
         void OpenSettings()
         {
+            if (SettingsForm.IsOpen) { SettingsForm.ActivateOpen(); return; }
             try
             {
                 using (var f = new SettingsForm())
@@ -1998,6 +1999,8 @@ namespace PlanetWall
     {
         protected Panel Body;
         protected float _appliedDpi = 1f;
+        Timer _dpiTimer;
+        bool _syncingDpi;
 
         public CozyForm(string title, string subtitle)
         {
@@ -2026,6 +2029,10 @@ namespace PlanetWall
                     CapToScreen(Screen.FromControl(this));
                 }
                 catch { }
+            };
+            FormClosed += (s, e) =>
+            {
+                try { if (_dpiTimer != null) { _dpiTimer.Stop(); _dpiTimer.Dispose(); } } catch { }
             };
 
             Body = new Panel();
@@ -2130,9 +2137,14 @@ namespace PlanetWall
             float cur = _appliedDpi <= 0 ? 1f : _appliedDpi;
             float ratio = k / cur;
             if (ratio > 0 && Math.Abs(ratio - 1f) > 0.001f)
+            {
                 Scale(new SizeF(ratio, ratio));
+                OnDpiScaled();
+            }
             _appliedDpi = k;
         }
+
+        protected virtual void OnDpiScaled() { }
 
         void CapToScreen(Screen screen)
         {
@@ -2153,6 +2165,39 @@ namespace PlanetWall
         {
             base.OnShown(e);
             try { CapToScreen(Screen.FromControl(this)); } catch { }
+            StartDpiWatch();
+        }
+
+        void StartDpiWatch()
+        {
+            if (_dpiTimer != null) return;
+            _dpiTimer = new Timer();
+            _dpiTimer.Interval = 400;
+            _dpiTimer.Tick += (s, e) => SyncDpiToCurrentMonitor();
+            _dpiTimer.Start();
+        }
+
+        // 拖动到不同缩放的屏幕时，自动按当前显示器 DPI 重新缩放
+        void SyncDpiToCurrentMonitor()
+        {
+            if (_syncingDpi) return;
+            _syncingDpi = true;
+            try
+            {
+                IntPtr hmon = Native.MonitorFromWindow(Handle, 2);
+                uint dx, dy;
+                if (Native.GetDpiForMonitor(hmon, 0, out dx, out dy) == 0 && dx > 0)
+                {
+                    float k = dx / 96f;
+                    if (Math.Abs(k - _appliedDpi) > 0.001f)
+                    {
+                        ApplyDpi(k);
+                        CapToScreen(Screen.FromControl(this));
+                    }
+                }
+            }
+            catch { }
+            finally { _syncingDpi = false; }
         }
 
         protected override void OnResize(EventArgs e)
@@ -2386,6 +2431,24 @@ namespace PlanetWall
         public static void NotifyExternalChange()
         {
             try { if (_open != null) _open.ReloadFromConfig(); } catch { }
+        }
+
+        public static bool IsOpen { get { return _open != null; } }
+
+        public static void ActivateOpen()
+        {
+            try
+            {
+                if (_open == null) return;
+                _open.Activate();
+                Native.SetForegroundWindow(_open.Handle);
+            }
+            catch { }
+        }
+
+        protected override void OnDpiScaled()
+        {
+            try { if (_shown) LayoutGameCard(); } catch { }
         }
 
         void ReloadFromConfig()
