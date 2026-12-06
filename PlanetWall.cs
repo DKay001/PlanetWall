@@ -2177,15 +2177,20 @@ namespace PlanetWall
         {
             if (screen == null) screen = Screen.FromControl(this);
             var wa = screen.WorkingArea;
-            int maxW = Math.Max(320, wa.Width - 24);
-            int maxH = Math.Max(240, wa.Height - 24);
+            int maxW = Math.Max(320, wa.Width - 32);
+            int maxH = Math.Max(240, wa.Height - 48);
             int w = Math.Min(ClientSize.Width, maxW);
             int h = Math.Min(ClientSize.Height, maxH);
             if (w != ClientSize.Width || h != ClientSize.Height)
                 ClientSize = new Size(w, h);
-            Location = new Point(
-                wa.Left + Math.Max(0, (wa.Width - Width) / 2),
-                wa.Top + Math.Max(0, (wa.Height - Height) / 2));
+            // 居中并确保整个窗口完全落在工作区内（不被任务栏/屏幕边缘裁掉）
+            int x = wa.Left + (wa.Width - Width) / 2;
+            int y = wa.Top + (wa.Height - Height) / 2;
+            if (x < wa.Left) x = wa.Left;
+            if (y < wa.Top) y = wa.Top;
+            if (x + Width > wa.Right) x = wa.Right - Width;
+            if (y + Height > wa.Bottom) y = wa.Bottom - Height;
+            Location = new Point(x, y);
         }
 
         protected override void OnShown(EventArgs e)
