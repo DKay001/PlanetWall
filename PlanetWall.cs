@@ -90,6 +90,11 @@ namespace PlanetWall
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+        [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr hmon, int dpiType, out uint dpiX, out uint dpiY);
+        [DllImport("shcore.dll")] public static extern int GetProcessDpiAwareness(IntPtr hprocess, out int value);
 
         public const int GWL_EXSTYLE = -20;
         public const long WS_EX_LAYERED = 0x00080000L;
@@ -2007,8 +2012,17 @@ namespace PlanetWall
             {
                 try
                 {
-                    uint dpi = Native.GetDpiForWindow(Handle);
-                    ApplyDpi(dpi > 0 ? dpi / 96f : 1f);
+                    float k = 1f;
+                    IntPtr hmon = Native.MonitorFromWindow(Handle, 2);
+                    uint dx, dy;
+                    if (Native.GetDpiForMonitor(hmon, 0, out dx, out dy) == 0 && dx > 0)
+                        k = dx / 96f;
+                    else
+                    {
+                        uint dpi = Native.GetDpiForWindow(Handle);
+                        if (dpi > 0) k = dpi / 96f;
+                    }
+                    ApplyDpi(k);
                     CapToScreen(Screen.FromControl(this));
                 }
                 catch { }
@@ -2074,17 +2088,38 @@ namespace PlanetWall
             try
             {
                 // 按鼠标所在显示器打开，并按该显示器 DPI 缩放整个窗体
-                var screen = Screen.FromPoint(Cursor.Position);
-                Location = new Point(screen.Bounds.Left + 20, screen.Bounds.Top + 20);
+                var cursor = Cursor.Position;
+                var screen = Screen.FromPoint(cursor);
                 float k = 1f;
                 try
                 {
-                    uint dpi = Native.GetDpiForWindow(Handle);
-                    if (dpi > 0) k = dpi / 96f;
+                    // 关键：用鼠标点所在显示器取 DPI，避免窗体刚移动、MonitorFromWindow 仍指向旧屏
+                    IntPtr hmon = Native.MonitorFromPoint(new Native.POINT { X = cursor.X, Y = cursor.Y }, 2);
+                    uint dx, dy;
+                    if (Native.GetDpiForMonitor(hmon, 0, out dx, out dy) == 0 && dx > 0)
+                        k = dx / 96f;
+                    else
+                    {
+                        uint dpi = Native.GetDpiForWindow(Handle);
+                        if (dpi > 0) k = dpi / 96f;
+                    }
                 }
                 catch { }
                 ApplyDpi(k);
+                Location = new Point(screen.Bounds.Left + 20, screen.Bounds.Top + 20);
                 CapToScreen(screen);
+                try
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var sc in Screen.AllScreens)
+                        sb.Append("[" + sc.DeviceName + " " + sc.Bounds.Width + "x" + sc.Bounds.Height + (sc.Primary ? " 主" : "") + "]");
+                    int aware = -1;
+                    try { Native.GetProcessDpiAwareness(IntPtr.Zero, out aware); } catch { }
+                    uint wdpi = 0;
+                    try { wdpi = Native.GetDpiForWindow(Handle); } catch { }
+                    Log.Write("窗体 " + GetType().Name + ": aware=" + aware + " winDpi=" + wdpi + " k=" + k.ToString("0.##") + " 屏幕=" + sb + " 最终=" + ClientSize.Width + "x" + ClientSize.Height);
+                }
+                catch { }
             }
             catch { }
         }
@@ -2332,7 +2367,12 @@ namespace PlanetWall
             LoadAll();
             _init = false;
             _open = this;
-            Shown += (s, e) => { _shown = true; LayoutGameCard(); };
+            Shown += (s, e) =>
+            {
+                _shown = true;
+                LayoutGameCard();
+                try { Log.Write("设置窗布局: 窗体=" + ClientSize.Width + "x" + ClientSize.Height + " card1=" + _card1.Bounds + " card5=" + _card5.Bounds + " info1=" + _info1.Bounds); } catch { }
+            };
             FormClosed += (s, e) =>
             {
                 if (_open == this) _open = null;
