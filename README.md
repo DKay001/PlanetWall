@@ -153,9 +153,9 @@ icon.ico                  exe 文件图标（背景版）
 icon.png                  托盘/窗体图标（背景版）
 icon_transparent.png      界面装饰图标（透明版）
 README.md                 项目说明
-LICENSE                   MIT 许可证
+LICENSE                   MITNC-1.0 许可证（MIT + NO CLAUDE）
 ```
 
 ## 许可证
 
-[MIT](LICENSE)
+[MITNC-1.0](LICENSE)（MIT + NO CLAUDE）—— 基于 MIT 许可，附加「禁止 Anthropic 及其关联方使用」的排除条款。
